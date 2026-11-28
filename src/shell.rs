@@ -66,6 +66,8 @@ pub fn shell() -> impl IntoElement {
     if !is_tv() {
         crate::cast::start();
     }
+    // The spinner of a pull to refresh, turned off after a while.
+    crate::refresh::host();
     // Back on the first page of another place goes Home, as in Remux; on Home's it leaves the app.
     on_back_press(|| {
         // A phone's pages over a place slide away (a TV's `nav_stack` takes Back itself).

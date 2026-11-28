@@ -41,6 +41,17 @@ pub fn pull() {
     crate::server::invalidate_cache();
     global::<Pulls>().update(|pulls| pulls.0 += 1);
     global::<Busy>().set(Busy(true));
-    // Long enough to be seen; what is asked for comes in behind it, with its own placeholders.
-    set_timeout(std::time::Duration::from_millis(900), || global::<Busy>().set(Busy(false)));
+}
+
+/// Turns the spinner of a pull off again after a while: made once, by the shell. Not a timer of
+/// [`pull`]'s caller: that is a listener of what the pull makes again (the hero, Discover's
+/// scroll view), and a timer goes with its owner, which left the spinner turning for good.
+pub fn host() {
+    effect(|| {
+        if global::<Busy>().get().0 {
+            // Long enough to be seen; what is asked for comes in behind it, with its own
+            // placeholders.
+            set_timeout(std::time::Duration::from_millis(900), || global::<Busy>().set(Busy(false)));
+        }
+    });
 }

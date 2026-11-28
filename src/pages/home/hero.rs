@@ -56,8 +56,10 @@ pub fn hero(types: Vec<crate::media::MediaType>, on_open: impl Fn(Media) + Copy 
         .h(move || px(hero_height()))
         .bg(theme().background)
         // Pulled down to refresh on a phone: the carousel takes the drags that start on it, so
-        // the page's own pull never starts there; a pull down of its own does what it would.
-        .when(!is_tv(), |v| {
+        // the page's own pull never starts there; a pull down of its own does what it would. Not
+        // in a browser: there the page's pull starts on the hero too, and this one made the hero
+        // again before the touch ended, so the page never saw it end and stayed pulled down.
+        .when(!is_tv() && !cfg!(target_arch = "wasm32"), |v| {
             v.pan_activation(PanActivation::default().direction(PanDirection::Down)).on_pan_end(|event: &PanEvent| {
                 if !event.cancelled && event.translation.y.0 > 80.0 {
                     crate::refresh::pull();
