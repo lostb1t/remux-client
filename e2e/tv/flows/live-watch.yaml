@@ -1,0 +1,62 @@
+# Watching a channel of the guide with the remote: down to a channel (its name is "Watch
+# <channel>"), OK plays it, and Back closes the player with the focus on that channel again.
+# (The test server has no programmes: the sheet of one on now, with its Watch, is not covered.)
+appId: com.github.remux
+---
+- launchApp:
+    stopApp: true
+- runFlow:
+    file: ../../lib/open-page.yaml
+    env:
+      PAGE: Live TV
+- extendedWaitUntil:
+    visible: Guide
+    timeout: 15000
+
+# The guide: Down from Channels is Guide.
+- repeat:
+    times: 3
+    commands:
+      - runFlow:
+          when:
+            notVisible:
+              text: Guide
+              focused: true
+          commands:
+            - pressKey: Remote Dpad Down
+- assertVisible:
+    text: Guide
+    focused: true
+- pressKey: Remote Dpad Center
+- extendedWaitUntil:
+    visible: "Watch .*"
+    timeout: 20000
+- runFlow:
+    file: ../../lib/wait.yaml
+    env:
+      MS: 1500
+
+# Down to the second channel, OK: the player.
+- pressKey: Remote Dpad Down
+- pressKey: Remote Dpad Down
+- extendedWaitUntil:
+    visible:
+      text: "Watch .*"
+      focused: true
+    timeout: 3000
+- pressKey: Remote Dpad Center
+- extendedWaitUntil:
+    visible:
+      id: player
+    timeout: 30000
+- pressKey: Back
+- extendedWaitUntil:
+    notVisible:
+      id: player
+    timeout: 10000
+# The channel has the focus again.
+- extendedWaitUntil:
+    visible:
+      text: "Watch .*"
+      focused: true
+    timeout: 3000

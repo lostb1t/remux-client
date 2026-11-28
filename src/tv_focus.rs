@@ -175,6 +175,30 @@ pub fn pressed(target: ElementRef) {
     }
 }
 
+thread_local! {
+    /// What was pressed to start the player (a channel of the guide), for its close.
+    static PLAYED_FROM: Cell<Option<ElementRef>> = const { Cell::new(None) };
+}
+
+/// The player opens: what was pressed just before (within a second) gets the focus back when it
+/// closes.
+pub fn played() {
+    let now = nsh_core::time::unix_ms();
+    let from = PRESSED.with(Cell::take).filter(|(_, at)| now - at < 1000.0).map(|(target, _)| target);
+    PLAYED_FROM.with(|kept| kept.set(from));
+}
+
+/// The player closed: the focus back to what started it, if that is known.
+pub fn back_from_player() -> bool {
+    match PLAYED_FROM.with(Cell::take) {
+        Some(from) if crate::ui::tokens::is_tv() => {
+            global::<GiveBack>().set(GiveBack(Some(from)));
+            true
+        }
+        _ => false,
+    }
+}
+
 /// A page was opened over `place`, at `depth`: by what was pressed last.
 pub fn opened(place: crate::nav::Place, depth: usize) {
     // Only a press that opened it: one of a while ago (a row that marked something watched) did not.

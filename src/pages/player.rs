@@ -75,6 +75,7 @@ impl Request {
 fn start(request: Request) {
     // Music and video do not play together.
     crate::music::pause();
+    crate::tv_focus::played();
     global::<Playing>().set(Playing(Some(request)));
 }
 
@@ -100,7 +101,7 @@ fn stop() {
     // The remote goes back to where playing started: the play button of the page over the
     // place, or of the place's first page (`Scope::top` is the page made last: on Home that is
     // another place's).
-    if is_tv() {
+    if is_tv() && !crate::tv_focus::back_from_player() {
         if crate::nav::can_go_back() {
             crate::tv_focus::Scope::top().to_play();
         } else {

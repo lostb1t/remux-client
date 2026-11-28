@@ -1,6 +1,6 @@
 //! Live TV (Remux's `LiveTvView`, `LiveChannelsView`, `LiveGuideView`, `ProgramCard`): what is on
-//! now and what is coming by kind, the channels, and the guide. Watching comes with the player
-//! (PLAN.md, step 3): a programme pressed shows what it is.
+//! now and what is coming by kind, the channels, and the guide. A programme pressed shows what it is,
+//! and one on now has Watch, which plays its channel.
 
 use chrono::{DurationRound, Utc};
 use nsh_base::{theme};
@@ -103,17 +103,42 @@ fn program_sheet() -> impl IntoElement {
     });
     dynamic(move || match shown.with(|shown| shown.0.clone()) {
         None => view().into_element(),
-        Some(program) => ui::sheet(open, program.title.clone(), move || {
-            view()
-                .gap_3()
-                .px_1()
-                .child(text(format!("{} · {}", program.channel_name, program.time_range())).text_size(px(15.0)).text_color(theme().muted_foreground))
-                .child(program.episode_title.clone().map(|episode| text(episode).text_size(px(17.0)).font_weight(FontWeight::SEMIBOLD).text_color(theme().foreground)))
-                .child(program.overview.clone().map(|story| text(story).text_size(px(15.0)).text_color(theme().foreground)))
-                .child(ui::menu_note("Watching comes with the player."))
-        })
-        .into_element(),
+        Some(program) => {
+            // On now: Watch, where the remote's focus starts.
+            let watch = program.airing(Utc::now()).then(element_ref);
+            ui::sheet_focusing(open, program.title.clone(), watch, move || {
+                let channel = program.channel_id;
+                view()
+                    .gap_3()
+                    .px_1()
+                    .child(text(format!("{} · {}", program.channel_name, program.time_range())).text_size(px(15.0)).text_color(theme().muted_foreground))
+                    .child(program.episode_title.clone().map(|episode| text(episode).text_size(px(17.0)).font_weight(FontWeight::SEMIBOLD).text_color(theme().foreground)))
+                    .child(program.overview.clone().map(|story| text(story).text_size(px(15.0)).text_color(theme().foreground)))
+                    .child(watch.map(|me| {
+                        let size = if is_tv() || is_wide() { ui::Size::Large } else { ui::Size::Regular };
+                        view().pt_2().items_start().child(
+                            ui::text_button(ui::Variant::Primary, size, Phosphor::PlayFill, "Watch", move || {
+                                open.set(false);
+                                watch_channel(channel);
+                            })
+                            .element_ref(&me),
+                        )
+                    }))
+            })
+            .into_element()
+        }
     })
+}
+
+/// Plays the channel `id` (its item has what the player needs).
+fn watch_channel(id: uuid::Uuid) {
+    spawn(async move {
+        match server().media_details(id).await {
+            Ok(Some(channel)) => crate::pages::player::play(channel),
+            Ok(None) => log::warn!("live: channel {id} not found"),
+            Err(error) => log::warn!("live: channel {id}: {error}"),
+        }
+    });
 }
 
 /// A titled row of programmes.
@@ -225,15 +250,43 @@ pub fn guide() -> AnyElement {
             view()
                 .h(px(64.0))
                 .flex_row()
-                .child(
+                // The channel: pressed (or OK on a remote), it plays; closed, the focus is
+                // back on it.
+                .child({
+                    let me = element_ref();
                     view()
+                        .element_ref(&me)
+                        .group()
+                        .focusable(true)
+                        .role(AccessibilityRole::Button)
+                        .label(format!("Watch {}", channel.title))
                         .w(px(CHANNEL_WIDTH))
                         .h_full()
-                        .p_2()
-                        .items_center()
-                        .justify_center()
-                        .child(image(logo).w_full().h_full().object_fit(ResizeMode::Contain).label(channel.title.clone())),
-                )
+                        .p(px(4.0))
+                        .child(
+                            view()
+                                .flex_1()
+                                .p_1()
+                                .rounded_md()
+                                .items_center()
+                                .justify_center()
+                                .transition_transform()
+                                .duration(motion::FAST)
+                                .bg(group())
+                                .group_active(|s| s.bg(theme().accent).scale(motion::PRESS_SCALE))
+                                .group_hover(|s| s.bg(theme().accent))
+                                // A remote's focus: a ring (a white fill would hide a white logo).
+                                .group_focus_visible(|s| s.outline(px(3.0)).outline_offset(px(1.0)).outline_color(theme().ring))
+                                .child(image(logo).w_full().h_full().object_fit(ResizeMode::Contain)),
+                        )
+                        .on_press({
+                            let channel = channel.clone();
+                            move || {
+                                crate::tv_focus::pressed(me);
+                                crate::pages::player::play(channel.clone());
+                            }
+                        })
+                })
                 .child(view().w(px(total)).h_full().children(own.into_iter().map(move |program| {
                     let left = at(program.start);
                     let width = (at(program.end) - left - 4.0).max(24.0);
