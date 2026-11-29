@@ -4122,7 +4122,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 [[package]]
 name = "remux-macros"
 version = "0.0.0"
-source = "git+https://github.com/lostb1t/remux?rev=2368d2bb3e7a40ef828ad25fe4264d319bf47b43#2368d2bb3e7a40ef828ad25fe4264d319bf47b43"
+source = "git+https://github.com/lostb1t/remux?rev=54632a286f881765b315c4409de654bafcc11d1e#54632a286f881765b315c4409de654bafcc11d1e"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4132,7 +4132,7 @@ dependencies = [
 [[package]]
 name = "remux-sdks"
 version = "0.0.0"
-source = "git+https://github.com/lostb1t/remux?rev=2368d2bb3e7a40ef828ad25fe4264d319bf47b43#2368d2bb3e7a40ef828ad25fe4264d319bf47b43"
+source = "git+https://github.com/lostb1t/remux?rev=54632a286f881765b315c4409de654bafcc11d1e#54632a286f881765b315c4409de654bafcc11d1e"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4173,7 +4173,7 @@ dependencies = [
 [[package]]
 name = "remux-utils"
 version = "0.0.0"
-source = "git+https://github.com/lostb1t/remux?rev=2368d2bb3e7a40ef828ad25fe4264d319bf47b43#2368d2bb3e7a40ef828ad25fe4264d319bf47b43"
+source = "git+https://github.com/lostb1t/remux?rev=54632a286f881765b315c4409de654bafcc11d1e#54632a286f881765b315c4409de654bafcc11d1e"
 dependencies = [
  "moka",
  "nutype",

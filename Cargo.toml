@@ -12,7 +12,7 @@ nsh-base = "0.7.0"
 env_logger = "0.11"
 log = "0.4"
 # The Remux/Jellyfin API: its endpoints and types. Requests go through NSH's own `fetch`.
-remux-sdks = { git = "https://github.com/lostb1t/remux", rev = "2368d2bb3e7a40ef828ad25fe4264d319bf47b43" }
+remux-sdks = { git = "https://github.com/lostb1t/remux", rev = "54632a286f881765b315c4409de654bafcc11d1e" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_urlencoded = "0.7"
