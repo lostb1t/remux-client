@@ -19,6 +19,10 @@ on:
         description: Put the web app, as a zip, on the release
         type: boolean
         default: true
+      vercel:
+        description: Deploy the web app to Vercel (app.remux.media)
+        type: boolean
+        default: true
       # Off by default: their players are not there yet (PLAN.md), so the app plays nothing on them.
       ios:
         description: Build the iOS app (no player yet), and put it on the release
@@ -68,6 +72,12 @@ jobs:
     with:
       tag: nightly
       image: true
+
+  # app.remux.media.
+  vercel:
+    if: ${{ inputs.vercel }}
+    uses: ./.github/workflows/deploy-web.yml
+    secrets: inherit
 
   # The zip is for a server that hosts the app at /remux.
   web-zip:

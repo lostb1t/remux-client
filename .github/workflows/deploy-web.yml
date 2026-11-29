@@ -1,0 +1,53 @@
+name: Deploy Web
+
+# The web app on Vercel (app.remux.media): built here (build-web.yml, at the root of the domain),
+# then the files are sent to the Vercel project as they are. Vercel only hosts: it has no Rust,
+# WebAssembly or NSH to build with. Started by hand, or by the nightly.
+#
+# Secrets: VERCEL_TOKEN, and VERCEL_ORG_ID and VERCEL_PROJECT_ID, the team and project it goes to.
+on:
+  workflow_call:
+  workflow_dispatch:
+
+jobs:
+  build:
+    uses: ./.github/workflows/build-web.yml
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download the app
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: site
+
+      # Vercel compresses what it serves itself and does not serve the .br and .gz NSH writes
+      # beside each file. A path that is no file (a page of the app opened by its address) gets the
+      # app's page; files go first.
+      - name: Prepare the files
+        run: |
+          find site -type f \( -name '*.br' -o -name '*.gz' \) -delete
+          cat > site/vercel.json <<'EOF'
+          {
+            "cleanUrls": false,
+            "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }],
+            "headers": [
+              {
+                "source": "/(.*)\\.([0-9a-f]{10})\\.(js|css|wasm|bin)",
+                "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
+              }
+            ]
+          }
+          EOF
+
+      - name: Deploy to Vercel
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          url=$(npx --yes vercel@latest deploy site --prod --yes --token "$VERCEL_TOKEN")
+          echo "Deployed: $url" >> "$GITHUB_STEP_SUMMARY"
