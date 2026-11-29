@@ -117,10 +117,7 @@ fn program_sheet() -> impl IntoElement {
                     .child(watch.map(|me| {
                         let size = if is_tv() || is_wide() { ui::Size::Large } else { ui::Size::Regular };
                         view().pt_2().items_start().child(
-                            ui::text_button(ui::Variant::Primary, size, Phosphor::PlayFill, "Watch", move || {
-                                open.set(false);
-                                watch_channel(channel);
-                            })
+                            ui::text_button(ui::Variant::Primary, size, Phosphor::PlayFill, "Watch", move || watch_channel(channel, open))
                             .element_ref(&me),
                         )
                     }))
@@ -130,11 +127,16 @@ fn program_sheet() -> impl IntoElement {
     })
 }
 
-/// Plays the channel `id` (its item has what the player needs).
-fn watch_channel(id: uuid::Uuid) {
+/// Plays the channel `id` (its item has what the player needs), then closes the sheet. Not
+/// before: the task runs under the sheet's content, which closing it takes away, and the task with
+/// it.
+fn watch_channel(id: uuid::Uuid, open: Signal<bool>) {
     spawn(async move {
         match server().media_details(id).await {
-            Ok(Some(channel)) => crate::pages::player::play(channel),
+            Ok(Some(channel)) => {
+                crate::pages::player::play(channel);
+                open.set(false);
+            }
             Ok(None) => log::warn!("live: channel {id} not found"),
             Err(error) => log::warn!("live: channel {id}: {error}"),
         }
