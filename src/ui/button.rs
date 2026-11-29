@@ -76,18 +76,20 @@ pub fn text_button(
     variant: Variant,
     size: Size,
     glyph: impl IntoReactive<ImageSrc>,
-    label: impl Into<SharedString>,
+    label: impl IntoReactive<SharedString>,
     on_press: impl Fn() + 'static,
 ) -> nsh_base::ButtonElement {
     let large = size == Size::Large;
-    let label: SharedString = label.into();
+    // A label may change (Play that becomes Resume once known).
+    let label = label.into_reactive();
+    let said = label.clone();
     base(variant, size)
-        .accessibility_label(label.clone())
+        .accessibility_label(move || said.get())
         .px_6()
         .min_w(px(if large { 256.0 } else { 160.0 }))
         .on_press(on_press)
         .child(icon(glyph).size(px(18.0)))
-        .child(text(label).font_weight(FontWeight::SEMIBOLD).when(large, |t| t.text_base()).when(!large, |t| t.text_sm()))
+        .child(text(move || label.get()).font_weight(FontWeight::SEMIBOLD).when(large, |t| t.text_base()).when(!large, |t| t.text_sm()))
 }
 
 /// A round button with only an icon, which says what it does to screen readers.

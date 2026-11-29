@@ -133,16 +133,43 @@ pub fn hero_item(media: Media, kind: HeroKind, autofocus: bool, on_open: impl Fn
         _ => None,
     };
     let has_show_link = show.is_some();
-    let play_label = if media.progress().is_some() { "Resume" } else { "Play" };
-    // A show plays its next episode, from its page (where it is known); else the title itself.
+    // A show plays its next episode (`series_episode`), looked up as the hero shows: Resume when
+    // that one is half seen.
+    let episode = media.is_series().then(|| {
+        let series = media.clone();
+        resource(|| Some(()), move |(), _| {
+            let series = series.clone();
+            async move { crate::player::api::series_episode(&crate::hooks::server(), &series).await.map_err(|error| error.to_string()) }
+        })
+    });
+    let resumes = {
+        let own = media.progress().is_some();
+        move || match episode {
+            Some(episode) => episode.get().flatten().is_some_and(|episode| episode.progress().is_some()),
+            None => own,
+        }
+    };
+    let play_label = move || if resumes() { "Resume" } else { "Play" };
     let play = {
         let media = media.clone();
         move || {
             let media = media.clone();
-            if media.is_series() {
-                on_open(media);
-            } else {
+            let Some(episode) = episode else {
                 crate::components::play_with_choice(media);
+                return;
+            };
+            match untracked(|| episode.get()).flatten() {
+                Some(next) => crate::components::play_with_choice(next),
+                // Pressed before it was known (or it failed): asked now.
+                None => {
+                    spawn(async move {
+                        match crate::player::api::series_episode(&crate::hooks::server(), &media).await {
+                            Ok(Some(next)) => crate::components::play_with_choice(next),
+                            Ok(None) => log::warn!("{}: no episode to play", media.title),
+                            Err(error) => log::error!("{}: its episode: {error}", media.title),
+                        }
+                    });
+                }
             }
         }
     };

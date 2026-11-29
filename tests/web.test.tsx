@@ -49,7 +49,9 @@ async function go(app: Awaited<ReturnType<typeof open>>, tab: string) {
 /** The app, signed in at its login page, on Home. */
 async function signedIn(size: { width: number; height: number }) {
   const app = await open("..", { network: "live", width: size.width, height: size.height });
-  await app.waitFor("text:Log In", { timeout: 30_000 });
+  // A build with `src/config.rs` (by hand, not CI) signs itself in: Home at once.
+  await app.waitFor("text:/^(Log In|Play|Resume)$/", { timeout: 30_000 });
+  if (app.count("text:Log In") === 0) return app;
   await app.type("text:Server URL", server);
   await app.type("text:Username", username);
   await app.type("text:Password", password);
@@ -97,6 +99,23 @@ for (const size of sizes) {
     await app.press("id:page-back");
     await app.waitFor("id:page-back", { state: "gone", timeout: 5_000 });
     await app.waitFor(playButton);
+  }, 120_000);
+
+  // A show plays its next episode (the first, for a user who has seen none): Play asks which
+  // version of that episode, as for a film.
+  test(`Play on a show's page plays an episode (${size.name})`, async () => {
+    const app = await signedIn(size);
+    await shown(app, `show-play-${size.name}`, async () => {
+      await go(app, "id:tab-discover");
+      await app.type("id:search", "Breaking Bad");
+      await app.submit("id:search");
+      const show = "id:results-shows >> label:/^Breaking Bad$/ >> nth=0";
+      await app.waitFor(show, { timeout: 20_000 });
+      await app.press(show);
+      await app.waitFor("id:page-back", { timeout: 15_000 });
+      await app.press(playButton);
+      await app.waitFor("text:Version", { timeout: 30_000 });
+    });
   }, 120_000);
 
   test(`plays The Matrix (${size.name})`, async () => {

@@ -931,6 +931,8 @@ impl JellyfinServer {
                 user_id: Some(self.user_id),
                 series_id: Some(series.id),
                 limit: Some(1),
+                // A half seen episode is the next one (Jellyfin's default, said outright).
+                enable_resumable: Some(true),
                 ..Default::default()
             }))
             .await?;
