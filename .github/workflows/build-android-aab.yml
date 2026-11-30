@@ -18,8 +18,8 @@ on:
       track:
         description: The Google Play track to upload to (none uploads nothing)
         type: choice
-        options: [internal, alpha, beta, production, none]
-        default: internal
+        options: [production, internal, alpha, beta, none]
+        default: production
       draft:
         description: As a draft (what Play takes until the app's first release is made by hand)
         type: boolean
