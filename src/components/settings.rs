@@ -135,7 +135,7 @@ fn main_page() -> impl IntoElement {
             let mut rows = Vec::new();
             // Playback has what only a Remux server does something with (the HDR switch comes with
             // the player).
-            if remux.get().unwrap_or(false) || crate::capabilities::display_hdr().screen_shows_hdr() {
+            if remux.get().unwrap_or(false) || crate::capabilities::display_hdr().screen_shows_hdr() || cfg!(target_os = "android") {
                 rows.push(ui::menu_row(None, "Playback", true, || go(Page::Playback)));
             }
             rows.push(ui::menu_row(None, "Library order", true, || go(Page::Libraries)));
@@ -356,6 +356,19 @@ fn playback_page() -> impl IntoElement {
                     |on| crate::settings::update(|settings| settings.hdr_off = !on),
                 )]))
                 .child(ui::menu_note("Off, the server makes HDR titles SDR for this device."))
+        }))
+        // Android: Dolby to the receiver as it is, or decoded here (where the volume works).
+        .child(cfg!(target_os = "android").then(|| {
+            view()
+                .gap_3()
+                .child(ui::menu_group(vec![ui::switch_row(
+                    "Audio passthrough",
+                    || !crate::settings::settings().passthrough_off,
+                    |on| crate::settings::update(|settings| settings.passthrough_off = !on),
+                )]))
+                .child(ui::menu_note(
+                    "Sends Dolby audio to your receiver or TV as it is, for surround sound. The volume of this device then can't change it: turn it off to decode the audio here instead.",
+                ))
         }))
         .child(when(
             move || remux.get().unwrap_or(false),

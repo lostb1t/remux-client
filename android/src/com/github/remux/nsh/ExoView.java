@@ -24,6 +24,9 @@ import androidx.media3.common.text.CueGroup;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.audio.AudioCapabilities;
+import androidx.media3.exoplayer.audio.AudioSink;
+import androidx.media3.exoplayer.audio.DefaultAudioSink;
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo;
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector;
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil;
@@ -65,6 +68,8 @@ public final class ExoView extends FrameLayout {
     /** The subtitles the player reads from the file itself: stream index and ExoPlayer's kind. */
     private List<Object[]> fileSubtitles = new ArrayList<>();
     private DefaultTrackSelector selector;
+    /** Whether the player may send Dolby to the output as it is (passthrough), as it was made. */
+    private boolean passthrough = true;
     /**
      * The screen shows Dolby Vision and a decoder of the device takes it (`DeviceInfo.hdrBits`):
      * Dolby Vision is played on that decoder, else on the HEVC decoders ([#decoders]).
@@ -112,7 +117,7 @@ public final class ExoView extends FrameLayout {
         selector = new DefaultTrackSelector(context);
         ExoPlayer created = new ExoPlayer.Builder(context)
                 .setTrackSelector(selector)
-                .setRenderersFactory(new DefaultRenderersFactory(context)
+                .setRenderersFactory(renderers(context, passthrough)
                         .setEnableDecoderFallback(true)
                         .setMediaCodecSelector(ExoView::decoders))
                 .setMediaSourceFactory(new DefaultMediaSourceFactory(context).setDataSourceFactory(http))
@@ -183,6 +188,27 @@ public final class ExoView extends FrameLayout {
         return created;
     }
 
+    /**
+     * The renderers. With passthrough, Dolby (AC3, E-AC3) goes to an output that takes it (HDMI,
+     * optical) as it is, for the receiver to decode: Android can't make a bitstream quieter, so
+     * the volume is off or full. Without it, the sink says the output takes stereo PCM only (a
+     * fixed AudioCapabilities, which the sink uses only when built without a context), so the
+     * device's decoder makes Dolby sound and the volume works.
+     */
+    private static DefaultRenderersFactory renderers(Context context, boolean passthrough) {
+        if (passthrough) return new DefaultRenderersFactory(context);
+        return new DefaultRenderersFactory(context) {
+            @Override
+            protected AudioSink buildAudioSink(Context context, boolean enableFloatOutput, boolean enableAudioTrackPlaybackParams) {
+                return new DefaultAudioSink.Builder()
+                        .setAudioCapabilities(AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
+                        .setEnableFloatOutput(enableFloatOutput)
+                        .setEnableAudioOutputPlaybackParameters(enableAudioTrackPlaybackParams)
+                        .build();
+            }
+        };
+    }
+
     /** Keeps the snapshot up to date while the view lives. */
     private void tick() {
         publish();
@@ -238,6 +264,13 @@ public final class ExoView extends FrameLayout {
     public void load(String json) {
         try {
             JSONObject source = new JSONObject(json);
+            // Passthrough is the audio sink's, made with the player: another setting, another player.
+            boolean wantPassthrough = source.optBoolean("passthrough", true);
+            if (player != null && wantPassthrough != passthrough) {
+                player.release();
+                player = null;
+            }
+            passthrough = wantPassthrough;
             ExoPlayer p = exo();
             error = "";
             cues = "";
@@ -278,7 +311,7 @@ public final class ExoView extends FrameLayout {
                         .build());
             }
             // The address without its query, which has the key to the server.
-            Log.i(TAG, "load " + source.getString("url").split("\\?")[0] + " hls=" + source.optBoolean("hls") + " start=" + source.optDouble("startMs", 0) + " tunneled=" + tunnel);
+            Log.i(TAG, "load " + source.getString("url").split("\\?")[0] + " hls=" + source.optBoolean("hls") + " start=" + source.optDouble("startMs", 0) + " tunneled=" + tunnel + " passthrough=" + passthrough);
             MediaItem.Builder item = new MediaItem.Builder().setUri(source.getString("url")).setSubtitleConfigurations(configurations);
             // Said outright: the address of a playlist the server sends on has no .m3u8 in it.
             if (source.optBoolean("hls")) item.setMimeType(MimeTypes.APPLICATION_M3U8);

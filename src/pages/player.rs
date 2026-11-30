@@ -273,6 +273,7 @@ fn playback(
         "url": resolved.url,
         "startMs": start_ms,
         "dolbyVision": resolved.dolby_vision,
+        "passthrough": !crate::settings::settings().passthrough_off,
         "hls": resolved.is_playlist(),
         "subtitles": resolved.subtitle_tracks.iter().filter(|track| !track.url.is_empty()).map(|track| json!({
             "index": track.index, "label": track.label, "language": track.language, "url": track.url,

@@ -15,6 +15,9 @@ pub struct Settings {
     pub hdr_off: bool,
     /// Tell the server how fast the line to it is, so it picks the versions of a title that fit.
     pub auto_quality: bool,
+    /// Android: not to send Dolby audio to the output as it is (passthrough), but to decode it,
+    /// so the volume works.
+    pub passthrough_off: bool,
 }
 
 /// What is kept in the signal: whether it was read from storage yet.
