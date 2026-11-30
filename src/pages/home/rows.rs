@@ -70,7 +70,7 @@ fn catalog_rows(hide_watched: bool, on_open: impl Fn(Media) + Copy + 'static) ->
                 .hide_watched(hide_watched)
                 .latest(true)
                 .build();
-            media_row(catalog.title.clone(), query, catalog.card_variant, Some(at.get_untracked()), on_open)
+            media_row(catalog.title.clone(), query, catalog.card_variant, Some(at.get_untracked()), false, on_open)
         }))
 }
 
@@ -85,6 +85,6 @@ fn music_rows(on_open: impl Fn(Media) + Copy + 'static) -> impl IntoElement {
     ];
     view().gap_6().pt(px(80.0)).children(rows.into_iter().enumerate().map(move |(at, (title, kind, sort))| {
         let query = MediaQuery::builder().limit(15).types(vec![kind]).sort(sort).descending(true).build();
-        media_row(title.into(), query, CardVariant::Square, Some(at), on_open)
+        media_row(title.into(), query, CardVariant::Square, Some(at), false, on_open)
     }))
 }

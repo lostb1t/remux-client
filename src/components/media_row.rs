@@ -40,8 +40,8 @@ pub fn row_skeletons() -> impl IntoElement {
 
 /// A titled row of the items of `query`, in cards of `variant`: gone once it turns out to have
 /// nothing. `place` is its place among the rows of a page, for the remote (`None`: no stop of its
-/// own).
-pub fn media_row(title: String, query: MediaQuery, variant: CardVariant, place: Option<usize>, on_open: impl Fn(Media) + Copy + 'static) -> impl IntoElement {
+/// own). `caption` puts the name and year under each card (music has them always).
+pub fn media_row(title: String, query: MediaQuery, variant: CardVariant, place: Option<usize>, caption: bool, on_open: impl Fn(Media) + Copy + 'static) -> impl IntoElement {
     let (width, height) = ui::card_size(variant);
     let focus = tv_focus::Scope::current();
     // The pages loaded so far: `None` until the first is in.
@@ -65,6 +65,7 @@ pub fn media_row(title: String, query: MediaQuery, variant: CardVariant, place: 
     };
     load();
     let count = move || items.with(|items| items.as_ref().map_or(0, Vec::len));
+    let caption = caption || variant == CardVariant::Square;
     let loaded = move || items.with(|items| items.is_some());
     view()
         .style_when(move || loaded() && count() == 0, |s| s.hidden())
@@ -115,7 +116,7 @@ pub fn media_row(title: String, query: MediaQuery, variant: CardVariant, place: 
                             load();
                         }
                     })
-                    .h(px(height + top_room() + FOCUS_ROOM + if variant == CardVariant::Square { 44.0 } else { 0.0 }))
+                    .h(px(height + top_room() + FOCUS_ROOM + if caption { 44.0 } else { 0.0 }))
                     .child(
                         view()
                             .flex_row()
@@ -131,8 +132,8 @@ pub fn media_row(title: String, query: MediaQuery, variant: CardVariant, place: 
                                     if let (true, Some(place), 0) = (is_tv(), place, at.get_untracked()) {
                                         focus.set_row(place, me);
                                     }
-                                    // Music has its name under the picture (Remux's `caption`).
-                                    if variant == CardVariant::Square {
+                                    // The name and year under the picture (Remux's `caption`).
+                                    if caption {
                                         ui::captioned_card(me, move || Some(media.get()), variant, on_open)
                                     } else {
                                         ui::media_card(me, move || Some(media.get()), variant, on_open)

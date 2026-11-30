@@ -127,6 +127,8 @@ for (const size of sizes) {
       // The film: of the Movies row (the music has The Matrix too, first at a desktop's width).
       const film = "id:results-movies >> label:/^The Matrix$/ >> nth=0";
       await app.waitFor(film, { timeout: 20_000 });
+      // Its name and year under it, as in Discover's grid.
+      await app.waitFor("id:results-movies >> text:1999", { timeout: 10_000 });
       await app.press(film);
       await app.waitFor("id:page-back", { timeout: 15_000 });
       await app.press(playButton);
