@@ -2,7 +2,7 @@
 //! of Home, and of a title's, a person's and a collection's page.
 
 use nsh_base::theme;
-use nsh_core::keyboard::KeyEvent;
+use nsh_core::keyboard::{KeyCapture, KeyEvent};
 use nsh_core::prelude::*;
 
 use crate::hooks::server;
@@ -13,6 +13,57 @@ use crate::ui::{self, tokens::is_tv};
 
 /// The room below a row's cards, for a poster that grows with the remote's focus.
 const FOCUS_ROOM: f32 = 16.0;
+
+/// Whether rows leave out the cards far from the screen: Android's GPU (`RowsViewport`).
+const WINDOWED: bool = cfg!(target_os = "android");
+
+/// The part of a page that is on screen, for the rows on it: the page's scroll offset and height,
+/// and where its rows start on it (in points). A page with many rows provides it; a row away from
+/// the screen draws no cards.
+///
+/// PERFORMANCE: Android keeps on the GPU the picture of every view it draws, on screen or not (a
+/// scroll view draws all of its children), and once those of a page are more than it keeps there
+/// (about 60 posters on a 1080p TV), each frame uploads them all again: a TV went from 17 ms a
+/// frame to 100 ms and more once a few rows had been scrolled through, until the app was started
+/// again. A card that is not drawn (invisible) leaves its picture out; it comes back from the
+/// memory cache when it shows again.
+#[derive(Clone, Copy)]
+pub struct RowsViewport {
+    /// The page's scroll offset and height.
+    pub page: Signal<(f32, f32)>,
+    /// Where the rows start on the page.
+    pub origin: Signal<f32>,
+}
+
+impl RowsViewport {
+    /// A viewport for the page being made, provided to what it makes.
+    pub fn provide() -> RowsViewport {
+        let viewport = RowsViewport { page: signal((0.0, window().height.0)), origin: signal(0.0) };
+        provide_context(viewport);
+        viewport
+    }
+
+    /// What the page's scroll view calls as it scrolls.
+    pub fn on_scroll(self) -> impl Fn(&ScrollEvent) + Copy + 'static {
+        move |event: &ScrollEvent| {
+            let page = (event.offset.y.0, event.size.height.0);
+            if self.page.with_untracked(|now| *now != page) {
+                self.page.set(page);
+            }
+        }
+    }
+
+    /// Whether a row at `top`, `height` high (from where the rows start), is on screen or within
+    /// a quarter of a screen of it (the rows the remote goes to next are).
+    fn near(self, top: f32, height: f32) -> bool {
+        if !WINDOWED {
+            return true;
+        }
+        let (offset, screen) = self.page.get();
+        let top = self.origin.get() + top;
+        top + height > offset - screen / 4.0 && top < offset + screen * 1.25
+    }
+}
 
 /// The room between a row's title and its cards: on a TV what a focused poster grows into (6% of
 /// it, about 12 points), on a phone a little.
@@ -67,21 +118,91 @@ pub fn media_row(title: String, query: MediaQuery, variant: CardVariant, place: 
     let count = move || items.with(|items| items.as_ref().map_or(0, Vec::len));
     let caption = caption || variant == CardVariant::Square;
     let loaded = move || items.with(|items| items.is_some());
+    // The first card on screen, the card with the focus, and where the row is on its page (top and
+    // height): the cards far from the screen and from the focus are not drawn (`RowsViewport`). The
+    // focus's: a held arrow goes faster than the row scrolls, and a card not drawn takes no focus.
+    let first = signal(0usize);
+    let focused = signal(0usize);
+    let frame = signal(None::<(f32, f32)>);
+    let viewport = use_context::<RowsViewport>();
+    let row_near = move || match (viewport, frame.get()) {
+        (Some(viewport), Some((top, height))) => viewport.near(top, height),
+        _ => true,
+    };
+    let on_screen = ((window().width.0 / (width + ui::card_gap())).ceil() as usize).max(1);
+    // How many cards past those on screen are drawn, on each side: a remote moves one at a time,
+    // a finger flings past several in a frame.
+    let drawn_past = if is_tv() { 2 } else { on_screen };
+    let card_drawn = move |at: usize| {
+        if !WINDOWED {
+            return true;
+        }
+        let (first, focused) = (first.get(), focused.get());
+        let on_screen_now = at + drawn_past >= first && at <= first + on_screen + drawn_past;
+        // A screen either way of the focus: where it goes next is drawn before the row scrolls.
+        let near_focus = at + on_screen + drawn_past >= focused && at <= focused + on_screen + drawn_past;
+        // The first is where up and down go to (`tv_focus`), from wherever the row is.
+        at == 0 || on_screen_now || near_focus
+    };
+    // The row's scroll view and where it is scrolled to.
+    let row = element_ref();
+    let offset = stored(0.0_f32);
+    // The card at `at` has the remote's focus: the row scrolls so the card after it shows whole
+    // too (and the one before it, going left), not only once the focus is on the last one on
+    // screen. Android has only brought the focused card itself on screen.
+    let show_neighbours = move |at: usize| {
+        let stride = width + ui::card_gap();
+        // The cards start after the row's padding (`px_6`).
+        let left = 24.0 + at as f32 * stride;
+        let now = offset.with(|offset| *offset);
+        let screen = window().width.0;
+        let next_end = left + stride + width + 24.0;
+        let previous_start = left - stride - 24.0;
+        let target = if at + 1 < count() && next_end > now + screen {
+            next_end - screen
+        } else if previous_start < now {
+            previous_start.max(0.0)
+        } else {
+            return;
+        };
+        row.scroll_to(Point::new(px(target), px(0.0)), true);
+    };
     view()
         .style_when(move || loaded() && count() == 0, |s| s.hidden())
+        .on_layout(move |bounds: &Bounds<Points>| {
+            let now = Some((bounds.origin.y.0, bounds.size.height.0));
+            if frame.with_untracked(|frame| *frame != now) {
+                frame.set(now);
+            }
+        })
         // Up and down go to the first card of the row above or below (or Play above the first),
-        // not to the card nearest to the one with the focus.
-        .when(is_tv() && place.is_some(), move |v| {
-            let place = place.unwrap_or_default();
-            v.capture_keys(tv_focus::capture(&["up", "down"])).on_key_down(move |event: &KeyEvent| match event.key.as_ref() {
-                "ArrowDown" => {
-                    focus.to_row_after(Some(place));
-                }
-                "ArrowUp" => {
-                    focus.to_row_before(place);
-                }
-                _ => {}
-            })
+        // not to the card nearest to the one with the focus. Right on the last card stays there
+        // (Android would go on to whatever is nearest, in the row above), and asks for the next
+        // page if there is one.
+        .when(is_tv(), {
+            let load = load.clone();
+            move |v| {
+                let up_down = place.is_some();
+                v.capture_keys(move || {
+                    let last = focused.get() + 1 >= count();
+                    match (up_down, last) {
+                        (true, true) => tv_focus::capture(&["up", "down", "right"]),
+                        (true, false) => tv_focus::capture(&["up", "down"]),
+                        (false, true) => tv_focus::capture(&["right"]),
+                        (false, false) => KeyCapture::None,
+                    }
+                })
+                .on_key_down(move |event: &KeyEvent| match (event.key.as_ref(), place) {
+                    ("ArrowDown", Some(place)) => {
+                        focus.to_row_after(Some(place));
+                    }
+                    ("ArrowUp", Some(place)) => {
+                        focus.to_row_before(place);
+                    }
+                    ("ArrowRight", _) => load(),
+                    _ => {}
+                })
+            }
         })
         .child(
             text(title)
@@ -106,8 +227,17 @@ pub fn media_row(title: String, query: MediaQuery, variant: CardVariant, place: 
                 // reuses its cells for other items has no fixed view of.
                 let load = load.clone();
                 scroll()
+                    .element_ref(&row)
                     .horizontal()
                     .scrollbar(false)
+                    .on_scroll(move |event: &ScrollEvent| {
+                        offset.with(|offset| *offset = event.offset.x.0);
+                        let now = (event.offset.x.0.max(0.0) / (width + ui::card_gap())) as usize;
+                        if first.with_untracked(|first| *first != now) {
+                            first.set(now);
+                        }
+                    })
+                    .style_when(move || !row_near(), |s| s.invisible())
                     // More cards when the row comes to rest within two screens of its end (Remux
                     // asks for the next page while scrolling).
                     .on_scroll_end(move |at: &Point<Points>| {
@@ -133,11 +263,21 @@ pub fn media_row(title: String, query: MediaQuery, variant: CardVariant, place: 
                                         focus.set_row(place, me);
                                     }
                                     // The name and year under the picture (Remux's `caption`).
-                                    if caption {
+                                    let card = if caption {
                                         ui::captioned_card(me, move || Some(media.get()), variant, on_open)
                                     } else {
                                         ui::media_card(me, move || Some(media.get()), variant, on_open)
-                                    }
+                                    };
+                                    card.on_focus(move || {
+                                        let now = at.get_untracked();
+                                        if focused.with_untracked(|focused| *focused != now) {
+                                            focused.set(now);
+                                        }
+                                        if is_tv() {
+                                            show_neighbours(now);
+                                        }
+                                    })
+                                    .style_when(move || !card_drawn(at.get()), |s| s.invisible())
                                 },
                             )),
                     )

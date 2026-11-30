@@ -147,7 +147,7 @@ fn episodes(selected: Signal<Uuid>, place: usize, focus: tv_focus::Scope) -> imp
 /// An episode: its still, its number, its title and the start of its story; how far it was
 /// watched under the still.
 fn episode_card(episode: Media) -> View {
-    let still = server().still_url(&episode, (EPISODE_WIDTH * 3.0) as u32);
+    let still = server().still_url(&episode, (EPISODE_WIDTH * pixel_ratio()).ceil() as u32);
     let progress = episode.progress();
     let (media_type, id) = (episode.media_type.clone(), episode.id);
     let me = element_ref();

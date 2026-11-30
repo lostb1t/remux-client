@@ -16,9 +16,15 @@ pub fn home() -> AnyElement {
     focus.set_page(page);
     // The remote starts on the hero's Play (`tv_focus::to_first`).
     crate::tv_focus::set_first(nav::Place::Home, move || focus.to_play());
+    // The rows far from the screen draw no cards.
+    let viewport = crate::components::RowsViewport::provide();
+    let (scrolled, seen) = (crate::tv_focus::root_scroll(nav::Place::Home, page), viewport.on_scroll());
     crate::stack::page(crate::refresh::refreshable(scroll())
         .element_ref(&page)
-        .on_scroll(crate::tv_focus::root_scroll(nav::Place::Home, page))
+        .on_scroll(move |event: &ScrollEvent| {
+            scrolled(event);
+            seen(event);
+        })
         .flex_1()
         .scrollbar(false)
         // Made again when the page is pulled down to refresh.

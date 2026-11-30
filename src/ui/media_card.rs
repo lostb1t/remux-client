@@ -116,8 +116,9 @@ fn card(me: ElementRef, media: impl Fn() -> Option<Media> + Copy + 'static, vari
     let (width, height) = card_size(variant);
     let landscape = variant == CardVariant::Landscape;
     let kind = if landscape { ImageType::Thumb } else { ImageType::Poster };
-    // At most the pixels it is shown with (about three per point on a phone).
-    let pixels = (width * 3.0) as u32;
+    // The pixels it is shown with, focused (grown) included: three per point on a phone, two on a
+    // 1080p TV (a server that resizes sends no more; each picture is kept on the GPU).
+    let pixels = (width * focus_scale(width) * pixel_ratio()).ceil() as u32;
     let picture = move || {
         media().and_then(|media| {
             let server = server();
