@@ -53,6 +53,16 @@ impl RowsViewport {
         }
     }
 
+    /// What the view the rows are in calls as it is laid out: where they start on the page (the
+    /// view's parent is the page's content).
+    pub fn rows_at(self) -> impl Fn(&Bounds<Points>) + Copy + 'static {
+        move |bounds: &Bounds<Points>| {
+            if self.origin.with_untracked(|origin| *origin != bounds.origin.y.0) {
+                self.origin.set(bounds.origin.y.0);
+            }
+        }
+    }
+
     /// Whether a row at `top`, `height` high (from where the rows start), is on screen or within
     /// a quarter of a screen of it (the rows the remote goes to next are).
     fn near(self, top: f32, height: f32) -> bool {
@@ -92,7 +102,7 @@ pub fn row_skeletons() -> impl IntoElement {
 /// A titled row of the items of `query`, in cards of `variant`: gone once it turns out to have
 /// nothing. `place` is its place among the rows of a page, for the remote (`None`: no stop of its
 /// own). `caption` puts the name and year under each card (music has them always).
-pub fn media_row(title: String, query: MediaQuery, variant: CardVariant, place: Option<usize>, caption: bool, on_open: impl Fn(Media) + Copy + 'static) -> impl IntoElement {
+pub fn media_row(title: String, query: MediaQuery, variant: CardVariant, place: Option<usize>, caption: bool, on_open: impl Fn(Media) + Copy + 'static) -> View {
     let (width, height) = ui::card_size(variant);
     let focus = tv_focus::Scope::current();
     // The pages loaded so far: `None` until the first is in.

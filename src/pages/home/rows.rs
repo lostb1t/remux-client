@@ -31,9 +31,7 @@ pub fn rows(on_open: impl Fn(Media) + Copy + 'static) -> impl IntoElement {
         // Where the rows start on the page, for those far from the screen.
         .on_layout(move |bounds: &Bounds<Points>| {
             if let Some(viewport) = viewport {
-                if viewport.origin.with_untracked(|origin| *origin != bounds.origin.y.0) {
-                    viewport.origin.set(bounds.origin.y.0);
-                }
+                viewport.rows_at()(bounds);
             }
         })
         // On a TV the last row can come up to the middle of the screen too.

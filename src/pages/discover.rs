@@ -79,6 +79,8 @@ pub fn discover() -> AnyElement {
     let remux = resource(|| Some(()), |(), _| async { Ok::<_, String>(server().is_remux().await) });
     let types_open = signal(false);
     let scroll_ref = element_ref();
+    // The result rows far from the screen draw no cards.
+    let viewport = crate::components::RowsViewport::provide();
     let genres_open = signal(false);
     let sort_open = signal(false);
     let offered = move || {
@@ -130,9 +132,15 @@ pub fn discover() -> AnyElement {
                         // different pictures, and cannot be put in one order.
                         crate::refresh::refreshable(scroll())
                             .element_ref(&scroll_ref)
-                            .on_scroll(crate::tv_focus::root_scroll(crate::nav::Place::Discover, scroll_ref))
+                            .on_scroll({
+                                let (scrolled, seen) = (crate::tv_focus::root_scroll(crate::nav::Place::Discover, scroll_ref), viewport.on_scroll());
+                                move |event: &ScrollEvent| {
+                                    scrolled(event);
+                                    seen(event);
+                                }
+                            })
                             .flex_1()
-                            .child(view().pb(crate::ui::tokens::bottom_room(140.0)).child(view().px(px(inset())).child(header)).child(view().gap_6().children(offered.into_iter().enumerate().map(
+                            .child(view().pb(crate::ui::tokens::bottom_room(140.0)).child(view().px(px(inset())).child(header)).child(view().gap_6().on_layout(viewport.rows_at()).children(offered.into_iter().enumerate().map(
                                 |(at, (kind, name))| {
                                     let films = matches!(kind, MediaType::Movie | MediaType::Series);
                                     let query = MediaQuery::builder()
@@ -147,9 +155,8 @@ pub fn discover() -> AnyElement {
                                         _ => CardVariant::Poster,
                                     };
                                     // A name for the tests: `id:results-movies` and so on.
-                                    view()
+                                    media_row(name.to_owned(), query, variant, Some(at), true, nav::open_media)
                                         .test_id(&format!("results-{}", name.to_lowercase()))
-                                        .child(media_row(name.to_owned(), query, variant, Some(at), true, nav::open_media))
                                 },
                             ))))
                             .into_element()
