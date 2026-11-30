@@ -2,11 +2,28 @@ name: Build Android bundle
 
 # The Android app as an app bundle (.aab), the form Google Play takes, signed with the upload key of
 # the repository's secrets. Started by hand; the bundle ends up on the pre-release
-# `android-bundle` of this repository, which keeps only the newest. Nothing is uploaded to Play
-# yet (`nsh publish android` would).
+# `android-bundle` of this repository, which keeps only the newest, and goes to a Google Play
+# track (`track`; `none` uploads nothing) with the service account of PLAY_SERVICE_ACCOUNT_JSON.
 on:
   workflow_call:
+    inputs:
+      track:
+        type: string
+        default: none
+      draft:
+        type: boolean
+        default: false
   workflow_dispatch:
+    inputs:
+      track:
+        description: The Google Play track to upload to (none uploads nothing)
+        type: choice
+        options: [internal, alpha, beta, production, none]
+        default: internal
+      draft:
+        description: As a draft (what Play takes until the app's first release is made by hand)
+        type: boolean
+        default: false
 
 jobs:
   build:
@@ -83,3 +100,25 @@ jobs:
             echo "$new" | grep -qxF "$old" || gh release delete-asset "$TAG" "$old" -y
           done
           echo "Published to the release $TAG: $new" >> "$GITHUB_STEP_SUMMARY"
+
+      # Checks the key and the app on Play first (read-only): what it finds is in the log, and the upload
+      # still says what Play refuses.
+      - name: Upload to Google Play
+        if: ${{ inputs.track != 'none' }}
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          NSH_PLAY_CREDENTIALS: ${{ runner.temp }}/play.json
+          TRACK: ${{ inputs.track }}
+          DRAFT: ${{ inputs.draft }}
+        run: |
+          set -euo pipefail
+          if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ]; then
+            echo "::error::PLAY_SERVICE_ACCOUNT_JSON is not set."
+            exit 1
+          fi
+          printf '%s' "$PLAY_SERVICE_ACCOUNT_JSON" > "$NSH_PLAY_CREDENTIALS"
+          nsh publish doctor android || echo "::warning::nsh publish doctor found problems (above); uploading anyway."
+          args=(--track "$TRACK")
+          [ "$DRAFT" = "true" ] && args+=(--draft)
+          nsh publish android dist/*.aab "${args[@]}"
+          echo "Uploaded to Google Play: $TRACK$([ "$DRAFT" = "true" ] && echo ' (draft)')" >> "$GITHUB_STEP_SUMMARY"
