@@ -248,6 +248,7 @@ fn password_page() -> impl IntoElement {
     let new = signal(String::new());
     let confirm = signal(String::new());
     let message = signal(None::<String>);
+    let (current_field, new_field, confirm_field) = (element_ref(), element_ref(), element_ref());
     let save = move || {
         let (old, wanted, again) = (current.get_untracked(), new.get_untracked(), confirm.get_untracked());
         if wanted.is_empty() || wanted != again {
@@ -266,9 +267,9 @@ fn password_page() -> impl IntoElement {
     };
     view()
         .gap_3()
-        .child(ui::field_of(FieldKind::Password, current, "Current password", |_| {}))
-        .child(ui::field_of(FieldKind::Password, new, "New password", |_| {}))
-        .child(ui::field_of(FieldKind::Password, confirm, "Confirm new password", move |_| save()))
+        .child(ui::field_then(FieldKind::Password, current, "Current password", current_field, new_field))
+        .child(ui::field_then(FieldKind::Password, new, "New password", new_field, confirm_field))
+        .child(ui::field_named(FieldKind::Password, confirm, "Confirm new password", move |_| save(), confirm_field))
         .child(ui::menu_note("Changes the password of your account on the server. You are signed out afterwards, on every device."))
         .child(ui::text_button(Variant::Primary, Size::Regular, Phosphor::Check, "Change password", save))
         .child(outcome(message))

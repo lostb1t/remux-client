@@ -2,7 +2,7 @@
 
 use nsh_base::{input, theme};
 use nsh_core::prelude::*;
-use nsh_core::{AutoCapitalize, AutoFill, KeyboardType};
+use nsh_core::{AutoCapitalize, AutoFill, KeyboardType, ReturnKeyType, SubmitBehavior};
 
 use super::tokens::group;
 
@@ -28,18 +28,33 @@ pub fn field_of(kind: FieldKind, value: Signal<String>, placeholder: impl Into<S
 
 /// A field that `me` names (to give the focus to).
 pub fn field_named(kind: FieldKind, value: Signal<String>, placeholder: impl Into<String>, on_submit: impl Fn(&str) + 'static, me: ElementRef) -> impl IntoElement {
+    made(kind, value, placeholder, on_submit, me, None)
+}
+
+/// A field of a form, whose Return goes on to `next` (a field, or the form's button): the keyboard
+/// says Next, and the focus stays in the form. (A field that lets go of the focus leaves a TV's
+/// remote nowhere: its next arrow starts again at the first field, which opens the keyboard.)
+pub fn field_then(kind: FieldKind, value: Signal<String>, placeholder: impl Into<String>, me: ElementRef, next: ElementRef) -> impl IntoElement {
+    made(kind, value, placeholder, |_: &str| {}, me, Some(next))
+}
+
+fn made(kind: FieldKind, value: Signal<String>, placeholder: impl Into<String>, on_submit: impl Fn(&str) + 'static, me: ElementRef, next: Option<ElementRef>) -> impl IntoElement {
     let mut field = input()
         .element_ref(&me)
         .value(move || value.get())
         .on_change(move |text: &str| value.set(text.to_owned()))
         .on_submit(move |text: &str| {
-            // A TV's remote goes on from the field once it is sent (the keyboard goes with its
-            // focus): what was asked for is below it.
-            if super::tokens::is_tv() {
-                me.blur();
+            match next {
+                Some(next) => next.focus(),
+                // A TV's remote goes on from the field once it is sent (the keyboard goes with its
+                // focus): what was asked for is below it.
+                None if super::tokens::is_tv() => me.blur(),
+                None => {}
             }
             on_submit(text)
         })
+        // Where the remote is, when the keyboard is closed.
+        .focus_visible(|s| s.outline(px(3.0)).outline_offset(px(1.0)).outline_color(theme().ring))
         .placeholder(placeholder.into())
         .px_4()
         .py(px(14.0))
@@ -55,5 +70,8 @@ pub fn field_named(kind: FieldKind, value: Signal<String>, placeholder: impl Int
         FieldKind::Username => field.auto_capitalize(AutoCapitalize::None).auto_fill(AutoFill::Username),
         FieldKind::Password => field.masked(true).auto_fill(AutoFill::Password),
     };
+    if next.is_some() {
+        field = field.return_key_type(ReturnKeyType::Next).submit_behavior(SubmitBehavior::Submit);
+    }
     field
 }

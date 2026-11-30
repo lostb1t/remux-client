@@ -24,6 +24,11 @@ pub fn login() -> impl IntoElement {
     let attempt = stored(0u32);
 
     let log_in = move || {
+        // Busy: the button stays enabled (a disabled one loses the remote's focus, which then
+        // starts again at the first field).
+        if loading.get_untracked() {
+            return;
+        }
         let (host, username, password) = (host.get_untracked(), username.get_untracked(), password.get_untracked());
         if host.trim().is_empty() || username.trim().is_empty() {
             error.set(Some("Please fill in the server and the username.".into()));
@@ -112,18 +117,27 @@ pub fn login() -> impl IntoElement {
                     .child(text(code).text_4xl().font_weight(FontWeight::BOLD).letter_spacing(px(6.0)).text_color(theme().foreground))
                     .child(ui::text_button(Variant::Secondary, Size::Regular, Phosphor::X, "Cancel", cancel))
                     .into_element(),
-                None => view()
-                    .gap_3()
-                    .child(ui::field_of(FieldKind::Url, host, "Server URL", |_| {}))
-                    .child(ui::field_of(FieldKind::Username, username, "Username", |_| {}))
-                    .child(ui::field_of(FieldKind::Password, password, "Password", move |_| log_in()))
-                    .child(
-                        ui::text_button(Variant::Primary, Size::Large, Phosphor::SignIn, "Log In", log_in)
-                            .disabled(move || loading.get())
-                            .mt_2(),
-                    )
-                    .child(ui::text_button(Variant::Secondary, Size::Regular, Phosphor::QrCode, "Sign in with Quick Connect", quick_connect))
-                    .into_element(),
+                // Return goes from field to field, then logs in (from the button, which has the
+                // focus then: on a TV the remote goes on from there).
+                None => {
+                    let (host_field, user_field, password_field, log_in_button) = (element_ref(), element_ref(), element_ref(), element_ref());
+                    view()
+                        .gap_3()
+                        .child(ui::field_then(FieldKind::Url, host, "Server URL", host_field, user_field))
+                        .child(ui::field_then(FieldKind::Username, username, "Username", user_field, password_field))
+                        .child(ui::field_named(FieldKind::Password, password, "Password", move |_| {
+                            log_in_button.focus();
+                            log_in();
+                        }, password_field))
+                        .child(
+                            ui::text_button(Variant::Primary, Size::Large, Phosphor::SignIn, "Log In", log_in)
+                                .element_ref(&log_in_button)
+                                .opacity(move || if loading.get() { 0.6 } else { 1.0 })
+                                .mt_2(),
+                        )
+                        .child(ui::text_button(Variant::Secondary, Size::Regular, Phosphor::QrCode, "Sign in with Quick Connect", quick_connect))
+                        .into_element()
+                }
             }))
             .child(when(move || error.get().is_some(), move || ui::menu_note(error.get().unwrap_or_default())))
             // Accounts that were signed in on this device: back in without a password.
