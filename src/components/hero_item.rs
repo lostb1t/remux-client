@@ -74,6 +74,7 @@ pub fn hero_item(media: Media, kind: HeroKind, autofocus: bool, on_open: impl Fn
     let wide = is_wide();
     let large = wide || is_tv();
     let size = if large { ui::Size::Large } else { ui::Size::Regular };
+    let info_open = signal(false);
     let open = {
         let media = media.clone();
         move || on_open(media.clone())
@@ -332,7 +333,12 @@ pub fn hero_item(media: Media, kind: HeroKind, autofocus: bool, on_open: impl Fn
                             )
                             .element_ref(&favorite_ref)
                         }))
-                        .child((large && kind == HeroKind::Home).then(|| ui::icon_button(size, Phosphor::Info, "More info", open.clone())))
+                        // More info: on Home its page; on its page the story and the facts in a sheet,
+                        // which are under the episodes there.
+                        .child(large.then(|| match kind {
+                            HeroKind::Home => ui::icon_button(size, Phosphor::Info, "More info", open.clone()),
+                            HeroKind::Page => ui::icon_button(size, Phosphor::Info, "More info", move || info_open.set(true)),
+                        }))
                         // A phone has the rest in a sheet (Remux's More).
                         .child((!large).then(|| {
                             let media = media.clone();
@@ -341,6 +347,10 @@ pub fn hero_item(media: Media, kind: HeroKind, autofocus: bool, on_open: impl Fn
                 )
                 .child((!wide).then(|| ratings(&media))),
         )
+        .child((large && kind == HeroKind::Page).then(|| {
+            let media = media.clone();
+            ui::sheet(info_open, media.title.clone(), move || crate::components::info_sheet_content(&media))
+        }))
 }
 
 /// "The Simpsons · Season 38 ›" over an episode's title: its show's page, open at the season.

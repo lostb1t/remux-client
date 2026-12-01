@@ -320,6 +320,34 @@ pub struct Person {
     pub has_image: bool,
 }
 
+/// A trailer on the web (the server's `RemoteTrailers`: YouTube, mostly): what it is called, and
+/// where.
+#[derive(Eq, Hash, PartialEq, Clone, Debug)]
+pub struct Trailer {
+    pub name: String,
+    pub url: String,
+}
+
+impl Trailer {
+    /// Its video's id at YouTube, from `youtube.com/watch?v=<id>` or `youtu.be/<id>`.
+    fn youtube_id(&self) -> Option<&str> {
+        let rest = self.url.split_once("://").map_or(self.url.as_str(), |(_, rest)| rest);
+        let (host, path) = rest.split_once('/')?;
+        let host = host.trim_start_matches("www.").trim_start_matches("m.");
+        let id = match host {
+            "youtu.be" => path.split(['?', '&', '#']).next(),
+            "youtube.com" => path.strip_prefix("watch?")?.split('&').find_map(|pair| pair.strip_prefix("v=")),
+            _ => None,
+        }?;
+        (!id.is_empty()).then_some(id.split('#').next().unwrap_or(id))
+    }
+
+    /// Its picture: YouTube's of the video (480 × 360, the film's frame letterboxed in it).
+    pub fn picture(&self) -> Option<String> {
+        self.youtube_id().map(|id| format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg"))
+    }
+}
+
 #[derive(Eq, Hash, PartialEq, Clone, Debug)]
 pub struct Media {
     pub id: Uuid,
@@ -347,6 +375,11 @@ pub struct Media {
     pub production_locations: Vec<String>,
     /// Only filled when the item was fetched for its detail page.
     pub people: Vec<Person>,
+    /// Its trailers on the web (YouTube): only filled for its detail page.
+    pub trailers: Vec<Trailer>,
+    /// How many trailers the server has of it itself (`JellyfinServer::local_trailers`): only for
+    /// its detail page.
+    pub local_trailers: i64,
     /// On the viewer's watchlist; only a Remux server says.
     pub watchlist: bool,
     /// For a track: who plays it, and the artist's page.
@@ -487,6 +520,8 @@ impl TryFrom<sdks::BaseItemDto> for Media {
             });
         }
 
+        // The same video listed twice (from two of the server's sources) shows once.
+        let mut seen_trailers: Vec<String> = Vec::new();
         let media = Media {
             id: item.id,
             title: item.name.ok_or_else(|| anyhow!("Missing item name"))?,
@@ -535,6 +570,19 @@ impl TryFrom<sdks::BaseItemDto> for Media {
             playlist_item_id: item.playlist_item_id.clone(),
             start: item.start_date.as_deref().and_then(|t| DateTime::parse_from_rfc3339(t).ok()).map(|t| t.with_timezone(&Utc)),
             end: item.end_date.as_deref().and_then(|t| DateTime::parse_from_rfc3339(t).ok()).map(|t| t.with_timezone(&Utc)),
+            local_trailers: item.local_trailer_count.unwrap_or(0),
+            trailers: item
+                .remote_trailers
+                .into_iter()
+                .filter_map(|trailer| {
+                    let url = trailer.url.filter(|url| !url.is_empty())?;
+                    if seen_trailers.contains(&url) {
+                        return None;
+                    }
+                    seen_trailers.push(url.clone());
+                    Some(Trailer { name: trailer.name.filter(|name| !name.is_empty()).unwrap_or_else(|| "Trailer".into()), url })
+                })
+                .collect(),
             people: item
                 .people
                 .into_iter()
@@ -838,4 +886,22 @@ pub enum CardVariant {
     Landscape,
     Hero,
     Unstyled,
+}
+
+#[cfg(test)]
+mod trailer_tests {
+    use super::Trailer;
+
+    fn picture(url: &str) -> Option<String> {
+        Trailer { name: "Trailer".into(), url: url.into() }.picture()
+    }
+
+    #[test]
+    fn a_youtube_trailer_has_its_picture() {
+        let at = |id: &str| Some(format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg"));
+        assert_eq!(picture("https://www.youtube.com/watch?v=YxLPPGxpcQ8"), at("YxLPPGxpcQ8"));
+        assert_eq!(picture("http://youtube.com/watch?feature=share&v=t3vVEXGvo7Y"), at("t3vVEXGvo7Y"));
+        assert_eq!(picture("https://youtu.be/_0kVb8-uRSI?t=3"), at("_0kVb8-uRSI"));
+        assert_eq!(picture("https://vimeo.com/123"), None);
+    }
 }

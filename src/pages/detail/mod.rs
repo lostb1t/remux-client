@@ -10,7 +10,7 @@ use nsh_icon::labeled_icon;
 use nsh_icon_phosphor::Phosphor;
 use uuid::Uuid;
 
-use crate::components::{cast_row, hero_item, media_info, HeroKind};
+use crate::components::{cast_row, hero_item, media_info, trailers_row, HeroKind};
 use crate::hooks::server;
 use crate::media::{self, Media, MediaType};
 use crate::nav;
@@ -28,9 +28,16 @@ pub fn detail(id: Uuid) -> AnyElement {
     let focus = tv_focus::Scope::provide();
     let page = element_ref();
     focus.set_page(page);
-    // Loaded again when the title was watched, marked or favorited.
+    // Loaded again when the title was watched, marked or favorited, or pulled to refresh: not on
+    // another title's change (a trailer that played), which would make the page again and leave the
+    // remote's focus on Play, not on what started it (a resource loads again on each change of
+    // what it reads, the same value or not).
+    let changes = computed(move || {
+        let last = crate::user_data::last();
+        (last.ids.contains(&id).then_some(last.seq), crate::refresh::pulls())
+    });
     let details = resource(
-        move || Some((crate::user_data::last().ids.contains(&id), crate::refresh::pulls())),
+        move || Some(changes.get()),
         move |_, _| async move { server().media_details(id).await.map_err(|error| error.to_string()) },
     );
     let item = move || details.get().flatten().or_else(|| media::recent(id));
@@ -82,9 +89,12 @@ fn content(item: Media, full: bool) -> impl IntoElement {
     view()
         .pb(crate::ui::tokens::bottom_room(140.0))
         .child(view().w_full().h(px(hero_height())).child(hero_item(item.clone(), HeroKind::Page, true, open)))
-        .child(media_info(&item))
-        // The remote's rows: the seasons (0), their episodes (1), the cast (2).
+        // What to watch first (a show's episodes, the trailers, the cast); what it is about at
+        // the bottom, as the hero's More info has it. The remote's rows: the seasons (0), their
+        // episodes (1), the trailers (2), the cast (3), about it (4).
         .child(series.then(|| seasons::seasons(item.clone(), 0)))
-        .child(full.then(|| cast_row(&item, 2)).flatten())
+        .child(full.then(|| trailers_row(&item, 2)).flatten())
+        .child(full.then(|| cast_row(&item, 3)).flatten())
+        .child(media_info(&item, 4))
         .child((item.media_type == MediaType::Episode).then(|| view()))
 }

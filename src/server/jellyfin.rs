@@ -627,13 +627,24 @@ impl JellyfinServer {
         query
             .fields
             .get_or_insert_default()
-            .push(ItemFields::People);
+            .extend([ItemFields::People, ItemFields::RemoteTrailers, ItemFields::LocalTrailerCount]);
 
         let res = self
             .client
             .execute(GetItems(query))
             .await?;
-        res.items.into_iter().next().map(Media::try_from).transpose()
+        // The player loads what it plays with this, a trailer too.
+        res.items.into_iter().next().map(|item| Media::try_from(playable(item))).transpose()
+    }
+
+    /// The trailers of `id` that the server has itself (files beside the title, or Remux's), to
+    /// play in the player (`playable`).
+    pub async fn local_trailers(&self, id: Uuid) -> Result<Vec<Media>> {
+        let items = self.client.execute(GetLocalTrailers { id, user_id: self.user_id }).await?;
+        Ok(items
+            .into_iter()
+            .filter_map(|item| Media::try_from(playable(item)).ok())
+            .collect())
     }
 
     /// The versions of a movie or episode, with their streams. A separate request, as it is the
@@ -647,7 +658,7 @@ impl JellyfinServer {
             .items
             .into_iter()
             .next()
-            .map(Media::try_from)
+            .map(|item| Media::try_from(playable(item)))
             .transpose()?
             .map(|item| item.media_sources)
             .unwrap_or_default())
@@ -1103,6 +1114,34 @@ impl Endpoint for GetPrograms {
 
     fn query_params(&self) -> impl serde::Serialize + '_ {
         &self.params
+    }
+}
+
+/// `item` as one the player can play: a trailer (a kind the app has no page for, so left out of
+/// lists) as a film, which it plays as.
+fn playable(mut item: sdks::BaseItemDto) -> sdks::BaseItemDto {
+    if matches!(item.type_, sdks::MediaType::Trailer) {
+        item.type_ = sdks::MediaType::Movie;
+    }
+    item
+}
+
+/// `GET /Items/{id}/LocalTrailers`: a title's own trailers (not in the SDK).
+#[derive(Clone)]
+struct GetLocalTrailers {
+    id: Uuid,
+    user_id: Uuid,
+}
+
+impl Endpoint for GetLocalTrailers {
+    type Output = Vec<crate::sdks::BaseItemDto>;
+
+    fn path(&self) -> String {
+        format!("/items/{}/localtrailers", self.id.simple())
+    }
+
+    fn query_params(&self) -> impl serde::Serialize + '_ {
+        [("userId", self.user_id.simple().to_string())]
     }
 }
 
