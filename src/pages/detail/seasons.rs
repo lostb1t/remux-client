@@ -26,8 +26,8 @@ pub fn open_at(series: Uuid, season: Uuid) {
 /// An episode card's width.
 const EPISODE_WIDTH: f32 = 220.0;
 
-/// The seasons of `series` and the episodes of the chosen one; `place` is its place among the
-/// rows of the page, for the remote.
+/// The seasons of `series` and the episodes of the chosen one; `place` is the seasons' place among
+/// the rows of the page, for the remote, and `place + 1` the episodes'.
 pub fn seasons(series: Media, place: usize) -> impl IntoElement {
     let series_id = series.id;
     // Opened for a season: that one, once (the next page of this show opens as usual).
@@ -44,7 +44,7 @@ pub fn seasons(series: Media, place: usize) -> impl IntoElement {
         let series = series.clone();
         async move { Ok::<_, String>(server().nextup(&series).await.ok().and_then(|items| items.into_iter().next())) }
     });
-    view().pt_6().gap_4().child(dynamic(move || {
+    view().pt(px(24.0 - ui::FOCUS_RING_ROOM)).gap_4().child(dynamic(move || {
         let (Some(list), Some(next)) = (seasons.get(), next.get()) else {
             return match seasons.error() {
                 Some(error) => ui::menu_note(format!("Could not load the seasons: {error}")).into_element(),
@@ -65,13 +65,36 @@ fn season_episodes(seasons: Vec<Media>, current: Option<Uuid>, place: usize) -> 
     let focus = tv_focus::Scope::current();
     let options: Vec<(Uuid, &'static str)> =
         seasons.iter().map(|season| (season.id, &*Box::leak(season.title.clone().into_boxed_str()))).collect();
+    // The room the chips leave for their focus ring makes up the gap around them.
     view()
-        .gap_4()
+        .gap(px(16.0 - ui::FOCUS_RING_ROOM))
         .child({
             let row = element_ref();
-            scroll().element_ref(&row).horizontal().scrollbar(false).child(view().px_6().child(ui::chips(options, move || selected.get(), move |season| selected.set(season), Some(row))))
+            // The remote comes into the seasons at the chosen one; up and down go to the rows
+            // around them (Android went past them, from Play to the episodes and back).
+            let chosen = move |chip: ElementRef| {
+                if is_tv() {
+                    focus.set_row(place, chip);
+                }
+            };
+            scroll()
+                .element_ref(&row)
+                .horizontal()
+                .scrollbar(false)
+                .when(is_tv(), move |v| {
+                    v.capture_keys(tv_focus::capture(&["up", "down"])).on_key_down(move |event: &KeyEvent| match event.key.as_ref() {
+                        "ArrowDown" => {
+                            focus.to_row_after(Some(place));
+                        }
+                        "ArrowUp" => {
+                            focus.to_row_before(place);
+                        }
+                        _ => {}
+                    })
+                })
+                .child(view().px_6().py(px(ui::FOCUS_RING_ROOM)).child(ui::chips(options, move || selected.get(), move |season| selected.set(season), Some(row), chosen)))
         })
-        .child(episodes(selected, place, focus))
+        .child(episodes(selected, place + 1, focus))
 }
 
 /// The episodes of the season `selected` says, in a row. Another season fades the row out, and in
@@ -89,6 +112,7 @@ fn episodes(selected: Signal<Uuid>, place: usize, focus: tv_focus::Scope) -> imp
     let shown = signal(Vec::<Media>::new());
     let opacity = animated_value(1.0);
     let row = element_ref();
+    let arrows = ui::RowArrows::new(row);
     let still = reduce_motion();
     // Out as soon as another season is chosen.
     let first_season = untracked(|| selected.get());
@@ -124,8 +148,8 @@ fn episodes(selected: Signal<Uuid>, place: usize, focus: tv_focus::Scope) -> imp
                 _ => {}
             })
         })
-        .child(
-            scroll().element_ref(&row).horizontal().scrollbar(false).child(
+        .child(arrows.around(
+            scroll().element_ref(&row).horizontal().scrollbar(false).on_scroll(move |event: &ScrollEvent| arrows.scrolled(event)).child(
                 view().flex_row().gap_4().px_6().py(px(12.0)).child(each(
                     move || shown.get(),
                     |episode: &Media| episode.id,
@@ -141,7 +165,11 @@ fn episodes(selected: Signal<Uuid>, place: usize, focus: tv_focus::Scope) -> imp
                     },
                 )),
             ),
-        )
+            move || shown.with(|shown| shown.len() as f32 * (EPISODE_WIDTH + 16.0) - 16.0 + 2.0 * 24.0),
+            (12.0, EPISODE_WIDTH * 9.0 / 16.0),
+            EPISODE_WIDTH + 16.0,
+            |_| {},
+        ).test_id("episodes"))
 }
 
 /// An episode: its still, its number, its title and the start of its story; how far it was

@@ -83,7 +83,8 @@ fn content(item: Media, full: bool) -> impl IntoElement {
         .pb(crate::ui::tokens::bottom_room(140.0))
         .child(view().w_full().h(px(hero_height())).child(hero_item(item.clone(), HeroKind::Page, true, open)))
         .child(media_info(&item))
+        // The remote's rows: the seasons (0), their episodes (1), the cast (2).
         .child(series.then(|| seasons::seasons(item.clone(), 0)))
-        .child(full.then(|| cast_row(&item, 1)).flatten())
+        .child(full.then(|| cast_row(&item, 2)).flatten())
         .child((item.media_type == MediaType::Episode).then(|| view()))
 }
