@@ -12,7 +12,7 @@ mod settings;
 
 pub use hero_item::{hero_item, HeroKind};
 pub use item_menu::{item_menu_host, open_item_menu};
-pub use media_info::{cast_row, info_sheet_content, media_info, trailers_row};
+pub use media_info::{cast_row, info_sheet_content, media_info, story_teaser, trailers_row};
 pub use media_grid::media_grid;
 pub use media_row::{media_row, row_skeletons, RowsViewport};
 pub use music_player::{music_host, play_buttons};

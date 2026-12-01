@@ -24,6 +24,7 @@ pub fn home() -> AnyElement {
         .on_scroll(move |event: &ScrollEvent| {
             scrolled(event);
             seen(event);
+            focus.page_scrolled(event);
         })
         .flex_1()
         .scrollbar(false)

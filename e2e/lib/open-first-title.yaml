@@ -1,0 +1,44 @@
+# Opens the first title of a library of the Media page with the remote, on a TV, and waits for its
+# page (the remote on its Play). No search: typing with Maestro leaves the field with the focus
+# (`tv/known-failing/search-focus.yaml`). Used by the flows:
+#
+#   - runFlow:
+#       file: ../../lib/open-first-title.yaml
+#       env:
+#         TILE: Popular Shows
+#
+# TILE is a library of the Media page: Popular Shows for a show, Popular Movies for a film.
+appId: com.github.remux
+---
+- runFlow:
+    file: open-page.yaml
+    env:
+      PAGE: Media
+- extendedWaitUntil:
+    visible: ${TILE}
+    timeout: 15000
+- runFlow:
+    file: focus-tile.yaml
+    env:
+      TILE: ${TILE}
+- pressKey: Remote Dpad Center
+- runFlow:
+    file: wait.yaml
+    env:
+      MS: 4000
+# Right puts the focus on a poster of the first row (none has it as the grid opens); OK opens its
+# page, on Play. (The first or the second poster: either is a title of the library.)
+- pressKey: Remote Dpad Right
+- waitForAnimationToEnd:
+    timeout: 1500
+- pressKey: Remote Dpad Center
+- extendedWaitUntil:
+    visible:
+      text: Play|Resume
+      focused: true
+    timeout: 20000
+# The page's own request (with the cast and the trailers) in.
+- runFlow:
+    file: wait.yaml
+    env:
+      MS: 3000

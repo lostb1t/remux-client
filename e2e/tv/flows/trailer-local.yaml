@@ -1,0 +1,65 @@
+# A title's trailers on a TV: the server's own come first and play in the player (they would not:
+# "Unsupported MediaType: Trailer"), and Back from the player gives the focus back to the trailer
+# (the page was made again as the player closed, and the focus went to Play). Where the first
+# trailer of the film is YouTube's (it has none of its own), there is nothing to play here.
+appId: com.github.remux
+---
+- launchApp:
+    stopApp: true
+- runFlow:
+    file: ../../lib/open-first-title.yaml
+    env:
+      TILE: Popular Movies
+
+# Down to the trailers.
+- repeat:
+    times: 5
+    commands:
+      - runFlow:
+          when:
+            notVisible:
+              focused: true
+              childOf:
+                id: trailers
+          commands:
+            - pressKey: Remote Dpad Down
+            - waitForAnimationToEnd:
+                timeout: 1500
+
+- runFlow:
+    when:
+      visible:
+        focused: true
+        childOf:
+          id: trailers
+    commands:
+      # The first is the server's own: YouTube's say so in their name.
+      - runFlow:
+          when:
+            notVisible:
+              text: .*opens YouTube.*
+              focused: true
+          commands:
+            - pressKey: Remote Dpad Center
+            # The player, playing it (its controls hide while it plays on a TV).
+            - extendedWaitUntil:
+                visible:
+                  id: player
+                timeout: 60000
+            - runFlow:
+                file: ../../lib/wait.yaml
+                env:
+                  MS: 3000
+            - assertNotVisible: Could not play it.*
+            - pressKey: Back
+            - runFlow:
+                file: ../../lib/wait.yaml
+                env:
+                  MS: 2000
+            - assertVisible:
+                focused: true
+                childOf:
+                  id: trailers
+            - assertNotVisible:
+                text: Play|Resume
+                focused: true

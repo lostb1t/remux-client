@@ -1,0 +1,69 @@
+# A title's page on a TV: right on the last card of a row stays there. (Android went on to the
+# nearest card it found, in the row above or below.) The cast (thirty at most), and the trailers
+# where the film has any.
+appId: com.github.remux
+---
+- launchApp:
+    stopApp: true
+- runFlow:
+    file: ../../lib/open-first-title.yaml
+    env:
+      TILE: Popular Movies
+
+# Down to the cast.
+- repeat:
+    times: 6
+    commands:
+      - runFlow:
+          when:
+            notVisible:
+              focused: true
+              childOf:
+                id: cast
+          commands:
+            - pressKey: Remote Dpad Down
+            - waitForAnimationToEnd:
+                timeout: 1500
+- assertVisible:
+    focused: true
+    childOf:
+      id: cast
+# Right past its end: still on the cast.
+- repeat:
+    times: 35
+    commands:
+      - pressKey: Remote Dpad Right
+- runFlow:
+    file: ../../lib/wait.yaml
+    env:
+      MS: 1500
+- assertVisible:
+    focused: true
+    childOf:
+      id: cast
+
+# The trailers, above the cast: right past their end, still on them.
+- runFlow:
+    when:
+      visible:
+        id: trailers
+    commands:
+      - pressKey: Remote Dpad Up
+      - extendedWaitUntil:
+          visible:
+            focused: true
+            childOf:
+              id: trailers
+          timeout: 5000
+      - repeat:
+          times: 12
+          commands:
+            - pressKey: Remote Dpad Right
+      - runFlow:
+          file: ../../lib/wait.yaml
+          env:
+            MS: 1500
+      - assertVisible:
+          focused: true
+          childOf:
+            id: trailers

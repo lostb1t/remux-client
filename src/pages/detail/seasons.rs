@@ -79,6 +79,7 @@ fn season_episodes(seasons: Vec<Media>, current: Option<Uuid>, place: usize) -> 
             };
             scroll()
                 .element_ref(&row)
+                .test_id("seasons")
                 .horizontal()
                 .scrollbar(false)
                 .when(is_tv(), move |v| {
@@ -113,6 +114,10 @@ fn episodes(selected: Signal<Uuid>, place: usize, focus: tv_focus::Scope) -> imp
     let opacity = animated_value(1.0);
     let row = element_ref();
     let arrows = ui::RowArrows::new(row);
+    // On a TV: the episode with the remote's focus, and the row's glides to the ones around it.
+    let focused = signal(0usize);
+    let glide = crate::glide::Glide::new(row, true);
+    let count = move || shown.with(Vec::len);
     let still = reduce_motion();
     // Out as soon as another season is chosen.
     let first_season = untracked(|| selected.get());
@@ -129,6 +134,7 @@ fn episodes(selected: Signal<Uuid>, place: usize, focus: tv_focus::Scope) -> imp
             shown.set(found);
             if other_season {
                 row.scroll_to_offset(px(0.0), false);
+                focused.set(0);
             }
             if !still {
                 opacity.timing(1.0, motion::FAST, Easing::EaseOut);
@@ -137,24 +143,33 @@ fn episodes(selected: Signal<Uuid>, place: usize, focus: tv_focus::Scope) -> imp
     });
     view()
         .bind_opacity(&opacity)
+        // Up and down to the rows around; right on the last episode stays there.
         .when(is_tv(), move |v| {
-            v.capture_keys(tv_focus::capture(&["up", "down"])).on_key_down(move |event: &KeyEvent| match event.key.as_ref() {
-                "ArrowDown" => {
-                    focus.to_row_after(Some(place));
-                }
-                "ArrowUp" => {
-                    focus.to_row_before(place);
-                }
-                _ => {}
-            })
+            v.capture_keys(tv_focus::row_capture(move || focused.get() + 1 >= count())).on_key_down(tv_focus::row_keys(focus, place))
         })
         .child(arrows.around(
-            scroll().element_ref(&row).horizontal().scrollbar(false).on_scroll(move |event: &ScrollEvent| arrows.scrolled(event)).child(
+            scroll()
+                .element_ref(&row)
+                .horizontal()
+                .scrollbar(false)
+                .on_scroll(move |event: &ScrollEvent| {
+                    arrows.scrolled(event);
+                    glide.scrolled(event);
+                })
+                .child(
                 view().flex_row().gap_4().px_6().py(px(12.0)).child(each(
                     move || shown.get(),
                     |episode: &Media| episode.id,
                     move |episode, at| {
-                        let card = episode_card(episode.get_untracked());
+                        let card = episode_card(episode.get_untracked()).on_focus(move || {
+                            let now = at.get_untracked();
+                            if focused.with_untracked(|focused| *focused != now) {
+                                focused.set(now);
+                            }
+                            if is_tv() {
+                                glide.show_neighbours(now, untracked(count), EPISODE_WIDTH, 16.0, 24.0);
+                            }
+                        });
                         if is_tv() && at.get_untracked() == 0 {
                             let target = element_ref();
                             focus.set_row(place, target);

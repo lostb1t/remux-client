@@ -21,8 +21,10 @@ use nsh_core::{RevealOptions, ScrollAlignment};
 struct Targets {
     /// The play button of the hero's item in view.
     play: Option<ElementRef>,
-    /// The page's scroll view, which goes back to the top with the focus on the hero.
+    /// The page's scroll view, which goes back to the top with the focus on the hero, and its
+    /// glides from row to row.
     page: Option<ElementRef>,
+    glide: Option<crate::glide::Glide>,
     /// What is above the rows where there is no hero (Discover's chips): up from the first row.
     top: Option<ElementRef>,
     /// The first card of each row, by the row's place on the page. A row without cards (an empty
@@ -88,9 +90,20 @@ impl Scope {
         self.with(|targets| targets.top = Some(target));
     }
 
-    /// The page scrolls in `target`.
+    /// The page scrolls in `target`: it calls [`Scope::page_scrolled`] as it scrolls.
     pub fn set_page(self, target: ElementRef) {
-        self.with(|targets| targets.page = Some(target));
+        let glide = crate::glide::Glide::new(target, false);
+        self.with(|targets| {
+            targets.page = Some(target);
+            targets.glide = Some(glide);
+        });
+    }
+
+    /// What the page's scroll view calls as it scrolls (for its glides).
+    pub fn page_scrolled(self, event: &ScrollEvent) {
+        if let Some(glide) = self.with(|targets| targets.glide).flatten() {
+            glide.scrolled(event);
+        }
     }
 
     /// The first card of the row at `row` is `target`, until the row goes.
@@ -108,13 +121,22 @@ impl Scope {
 
     /// To the hero's play button, with the page back at its top.
     pub fn to_play(self) -> bool {
-        let Some((play, page)) = self.with(|targets| (targets.play, targets.page)) else { return false };
+        let Some((play, page, glide)) = self.with(|targets| (targets.play, targets.page, targets.glide)) else { return false };
         let moved = focus(play);
         // The page to its top after the focus: Android brings a focused view into view itself,
         // which cut a scroll started before it short (the hero half on screen).
-        if let Some(page) = page {
-            page.scroll_to_offset(px(0.0), true);
-            set_timeout(std::time::Duration::from_millis(300), move || page.scroll_to_offset(px(0.0), true));
+        match (glide, page) {
+            (Some(glide), _) if crate::ui::tokens::is_tv() => {
+                // From where it was before Android's own scroll, in the same frame.
+                let from = glide.offset();
+                glide.center_undo(from);
+                glide.to(0.0);
+            }
+            (_, Some(page)) => {
+                page.scroll_to_offset(px(0.0), true);
+                set_timeout(std::time::Duration::from_millis(300), move || page.scroll_to_offset(px(0.0), true));
+            }
+            _ => {}
         }
         if moved {
             // At the top at once, not when the scroll has come there: the menu over it shows,
@@ -132,13 +154,13 @@ impl Scope {
                 None => targets.rows.values().next().map(|(_, target)| *target),
             })
             .flatten();
-        focus_row(next)
+        self.focus_row(next)
     }
 
     /// To the first card of the row before `row`, or the hero's play button above the first row.
     pub fn to_row_before(self, row: usize) -> bool {
         let before = self.with(|targets| targets.rows.range(..row).next_back().map(|(_, (_, target))| *target)).flatten();
-        focus_row(before) || self.to_play() || focus(self.with(|targets| targets.top).flatten())
+        self.focus_row(before) || self.to_play() || focus(self.with(|targets| targets.top).flatten())
     }
 }
 
@@ -152,13 +174,19 @@ fn focus(target: Option<ElementRef>) -> bool {
     }
 }
 
-/// The focus to the first card of a row, and the row to the middle of the screen, so the row
-/// below it shows too (Remux: `scroll-margin-block: 30vh`). Android only scrolls it into view.
-fn focus_row(target: Option<ElementRef>) -> bool {
-    let Some(target) = target else { return false };
-    target.focus();
-    target.reveal(RevealOptions::default().vertical(ScrollAlignment::Center).horizontal(ScrollAlignment::Nearest));
-    true
+impl Scope {
+    /// The focus to the first card of a row, and the row to the middle of the screen, so the row
+    /// below it shows too (Remux: `scroll-margin-block: 30vh`). Android only scrolls it into view.
+    /// On a TV the page glides there (`glide`).
+    fn focus_row(self, target: Option<ElementRef>) -> bool {
+        let Some(target) = target else { return false };
+        target.focus();
+        match self.with(|targets| targets.glide).flatten() {
+            Some(glide) if crate::ui::tokens::is_tv() => glide.center(target),
+            _ => target.reveal(RevealOptions::default().vertical(ScrollAlignment::Center).horizontal(ScrollAlignment::Nearest)),
+        }
+        true
+    }
 }
 
 thread_local! {
@@ -275,6 +303,27 @@ fn mark_top(place: crate::nav::Place) {
     let scrolled = global::<Scrolled>();
     if scrolled.with_untracked(|scrolled| scrolled.0[place.index()]) {
         scrolled.update(|scrolled| scrolled.0[place.index()] = false);
+    }
+}
+
+/// What a row of cards takes of the arrow keys on a TV: up and down, to the rows around it
+/// ([`row_keys`]), and right on its last card (`at_end`), which then stays where it is: Android
+/// would go on to the nearest card, in another row.
+pub fn row_capture(at_end: impl Fn() -> bool + 'static) -> impl Fn() -> KeyCapture + 'static {
+    move || if at_end() { capture(&["up", "down", "right"]) } else { capture(&["up", "down"]) }
+}
+
+/// The keys [`row_capture`] takes, for the row at `place` of `scope`: up and down to the first
+/// card of the row above or below.
+pub fn row_keys(scope: Scope, place: usize) -> impl Fn(&nsh_core::keyboard::KeyEvent) + 'static {
+    move |event: &nsh_core::keyboard::KeyEvent| match event.key.as_ref() {
+        "ArrowDown" => {
+            scope.to_row_after(Some(place));
+        }
+        "ArrowUp" => {
+            scope.to_row_before(place);
+        }
+        _ => {}
     }
 }
 

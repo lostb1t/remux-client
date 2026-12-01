@@ -1,0 +1,69 @@
+# A title's page on a TV: the remote reaches About at its bottom (the cast was the last stop, and
+# what is under it was never on screen), which shows its facts; up from it is the row above. The
+# hero's More info shows the same in a sheet.
+appId: com.github.remux
+---
+- launchApp:
+    stopApp: true
+- runFlow:
+    file: ../../lib/open-first-title.yaml
+    env:
+      TILE: Popular Movies
+
+# More info, the last of the hero's buttons: the story and the facts in a sheet; Back closes it.
+- repeat:
+    times: 6
+    commands:
+      - runFlow:
+          when:
+            notVisible:
+              text: More info
+              focused: true
+          commands:
+            - pressKey: Remote Dpad Right
+- extendedWaitUntil:
+    visible:
+      text: More info
+      focused: true
+    timeout: 5000
+- pressKey: Remote Dpad Center
+- extendedWaitUntil:
+    visible: RELEASED|RATED|RUNTIME
+    timeout: 5000
+- assertVisible: Close
+- pressKey: Back
+- extendedWaitUntil:
+    notVisible: Close
+    timeout: 5000
+
+# Down to About, the last stop.
+- repeat:
+    times: 8
+    commands:
+      - runFlow:
+          when:
+            notVisible:
+              id: about
+              focused: true
+          commands:
+            - pressKey: Remote Dpad Down
+            - waitForAnimationToEnd:
+                timeout: 1500
+- assertVisible:
+    id: about
+    focused: true
+- assertVisible: About
+- assertVisible: RELEASED|RATED|RUNTIME
+
+# Up from it is a row above it, not the hero.
+- pressKey: Remote Dpad Up
+- runFlow:
+    file: ../../lib/wait.yaml
+    env:
+      MS: 1500
+- assertNotVisible:
+    id: about
+    focused: true
+- assertNotVisible:
+    text: Play|Resume
+    focused: true

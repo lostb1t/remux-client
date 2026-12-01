@@ -158,26 +158,10 @@ pub fn media_row(title: String, query: MediaQuery, variant: CardVariant, place: 
     let row = element_ref();
     let offset = stored(0.0_f32);
     let arrows = ui::RowArrows::new(row);
-    // The card at `at` has the remote's focus: the row scrolls so the card after it shows whole
-    // too (and the one before it, going left), not only once the focus is on the last one on
-    // screen. Android has only brought the focused card itself on screen.
-    let show_neighbours = move |at: usize| {
-        let stride = width + ui::card_gap();
-        // The cards start after the row's padding (`px_6`).
-        let left = 24.0 + at as f32 * stride;
-        let now = offset.with(|offset| *offset);
-        let screen = window().width.0;
-        let next_end = left + stride + width + 24.0;
-        let previous_start = left - stride - 24.0;
-        let target = if at + 1 < count() && next_end > now + screen {
-            next_end - screen
-        } else if previous_start < now {
-            previous_start.max(0.0)
-        } else {
-            return;
-        };
-        row.scroll_to(Point::new(px(target), px(0.0)), true);
-    };
+    // On a TV the row glides to the next card (`glide`), as the page does from row to row.
+    let glide = crate::glide::Glide::new(row, true);
+    // The card at `at` has the remote's focus: the cards on either side of it show whole too.
+    let show_neighbours = move |at: usize| glide.show_neighbours(at, count(), width, ui::card_gap(), 24.0);
     view()
         .style_when(move || loaded() && count() == 0, |s| s.hidden())
         .on_layout(move |bounds: &Bounds<Points>| {
@@ -255,6 +239,7 @@ pub fn media_row(title: String, query: MediaQuery, variant: CardVariant, place: 
                     .on_scroll(move |event: &ScrollEvent| {
                         offset.with(|offset| *offset = event.offset.x.0);
                         arrows.scrolled(event);
+                        glide.scrolled(event);
                         let now = (event.offset.x.0.max(0.0) / (width + ui::card_gap())) as usize;
                         if first.with_untracked(|first| *first != now) {
                             first.set(now);

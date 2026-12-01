@@ -1,0 +1,43 @@
+# A show's page on a TV: the remote reaches its seasons. Down from Play is the seasons (it went past
+# them, to the episodes, and up from those back to Play), down again the episodes, and up from
+# those the seasons, then Play. Up and down on a season do not change the season: the seasons are
+# a row, along which only left and right go.
+appId: com.github.remux
+---
+- launchApp:
+    stopApp: true
+- runFlow:
+    file: ../../lib/open-first-title.yaml
+    env:
+      TILE: Popular Shows
+
+- pressKey: Remote Dpad Down
+- extendedWaitUntil:
+    visible:
+      focused: true
+      childOf:
+        id: seasons
+    timeout: 5000
+
+- pressKey: Remote Dpad Down
+- extendedWaitUntil:
+    visible:
+      focused: true
+      childOf:
+        id: episodes
+    timeout: 5000
+
+- pressKey: Remote Dpad Up
+- extendedWaitUntil:
+    visible:
+      focused: true
+      childOf:
+        id: seasons
+    timeout: 5000
+
+- pressKey: Remote Dpad Up
+- extendedWaitUntil:
+    visible:
+      text: Play|Resume
+      focused: true
+    timeout: 5000

@@ -134,9 +134,12 @@ pub fn discover() -> AnyElement {
                             .element_ref(&scroll_ref)
                             .on_scroll({
                                 let (scrolled, seen) = (crate::tv_focus::root_scroll(crate::nav::Place::Discover, scroll_ref), viewport.on_scroll());
+                                // The rows of the search: the page glides from one to another.
+                                focus.set_page(scroll_ref);
                                 move |event: &ScrollEvent| {
                                     scrolled(event);
                                     seen(event);
+                                    focus.page_scrolled(event);
                                 }
                             })
                             .flex_1()

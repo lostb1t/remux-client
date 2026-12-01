@@ -16,6 +16,7 @@ mod log_text;
 mod media;
 mod music;
 mod nav;
+mod glide;
 mod sdks;
 mod server;
 mod session;

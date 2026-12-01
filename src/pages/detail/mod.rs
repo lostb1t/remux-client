@@ -10,7 +10,7 @@ use nsh_icon::labeled_icon;
 use nsh_icon_phosphor::Phosphor;
 use uuid::Uuid;
 
-use crate::components::{cast_row, hero_item, media_info, trailers_row, HeroKind};
+use crate::components::{cast_row, hero_item, media_info, story_teaser, trailers_row, HeroKind};
 use crate::hooks::server;
 use crate::media::{self, Media, MediaType};
 use crate::nav;
@@ -46,7 +46,7 @@ pub fn detail(id: Uuid) -> AnyElement {
             .flex_1()
             .bg(theme().background)
             .child(
-                crate::refresh::refreshable(scroll()).flex_1().scrollbar(false).element_ref(&page).child(dynamic(move || match item() {
+                crate::refresh::refreshable(scroll()).flex_1().scrollbar(false).element_ref(&page).on_scroll(move |event: &ScrollEvent| focus.page_scrolled(event)).child(dynamic(move || match item() {
                     Some(item) => untracked(move || content(item, details.get().flatten().is_some()).into_element()),
                     None => match details.error() {
                         Some(error) => ui::empty(format!("Could not load it: {error}")).pt(px(120.0)).into_element(),
@@ -89,6 +89,8 @@ fn content(item: Media, full: bool) -> impl IntoElement {
     view()
         .pb(crate::ui::tokens::bottom_room(140.0))
         .child(view().w_full().h(px(hero_height())).child(hero_item(item.clone(), HeroKind::Page, true, open)))
+        // A phone's hero has no room for the story: its start under it, with More.
+        .child((!is_wide()).then(|| story_teaser(&item)).flatten())
         // What to watch first (a show's episodes, the trailers, the cast); what it is about at
         // the bottom, as the hero's More info has it. The remote's rows: the seasons (0), their
         // episodes (1), the trailers (2), the cast (3), about it (4).

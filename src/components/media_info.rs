@@ -1,7 +1,7 @@
 //! What a title's page tells about it (Remux's `MediaInfo`, `TagsDisplay`, `ExternalLinks`,
 //! `CastRow`): the story and the facts around it, its pages elsewhere, and its cast.
 
-use nsh_base::{link, theme};
+use nsh_base::{button, link, theme};
 use nsh_core::prelude::*;
 
 use crate::hooks::server;
@@ -94,6 +94,12 @@ fn external_links(item: &Media) -> Option<View> {
     })
 }
 
+/// The room above each of the rows under a title's episodes (the trailers, the cast, About): on
+/// a TV room for a focused card to grow into.
+fn row_space() -> f32 {
+    if is_tv() { 32.0 } else { 24.0 }
+}
+
 /// The facts of `item`: its age rating and length, when it came out, who made it.
 fn facts(item: &Media) -> Vec<View> {
     let directors = names_of(item, PersonKind::Director);
@@ -144,7 +150,8 @@ pub fn media_info(item: &Media, place: usize) -> impl IntoElement {
     }
     view()
         .element_ref(&me)
-        .mt_8()
+        .test_id("about")
+        .mt(px(row_space()))
         .py_2()
         .gap_3()
         .rounded_lg()
@@ -250,6 +257,35 @@ fn trailer_card(me: ElementRef, picture: Option<String>, name: String, at_web: b
         .child(at_web.then(|| text("YouTube").text_xs().text_color(theme().muted_foreground)))
 }
 
+/// The start of `item`'s story under the hero on a small screen (a phone: its hero has no room
+/// for it), three lines of it, and More, which opens the story and the facts in a sheet, as the
+/// hero's More info does on a wide screen. None without a story.
+pub fn story_teaser(item: &Media) -> Option<View> {
+    let story = item.description.clone().filter(|story| !story.trim().is_empty())?;
+    let open = signal(false);
+    let item = item.clone();
+    let title = item.title.clone();
+    // All of it opens the sheet, not only More: a story is what a finger goes for.
+    Some(
+        view()
+            .px_6()
+            .pt_4()
+            .child(
+                button()
+                    .gap_1()
+                    .items_start()
+                    .rounded_md()
+                    .accessibility_label(format!("More about {title}"))
+                    .active(|s| s.opacity(0.6))
+                    .focus_visible(|s| s.outline(px(2.0)).outline_offset(px(4.0)).outline_color(theme().ring))
+                    .on_press(move || open.set(true))
+                    .child(text(story).text_sm().line_height(px(22.0)).number_of_lines(3u32).text_color(theme().foreground))
+                    .child(text("More").text_sm().font_weight(FontWeight::SEMIBOLD).text_color(theme().muted_foreground)),
+            )
+            .child(crate::ui::sheet(open, title, move || info_sheet_content(&item))),
+    )
+}
+
 /// The trailers of `item` in a row: the server's own first (played in the player, with the
 /// title's picture: they have none of their own), then those on YouTube (opened in YouTube's
 /// app on a TV, in the browser elsewhere). `place` is the row's place on the page, for the remote.
@@ -286,12 +322,15 @@ fn trailers(cards: Vec<TrailerCard>, title_picture: Option<String>, place: usize
     let height = TRAILER_WIDTH * 9.0 / 16.0;
     let row = element_ref();
     let arrows = crate::ui::RowArrows::new(row);
+    // On a TV: the trailer with the remote's focus, and the row's glides to the ones around.
+    let focused = signal(0usize);
+    let glide = crate::glide::Glide::new(row, true);
     let cards = cards.into_iter().enumerate().map(move |(at, card)| {
         let me = element_ref();
         if is_tv() && at == 0 {
             focus.set_row(place, me);
         }
-        match card {
+        let card = match card {
             TrailerCard::Local(trailer) => {
                 let name = trailer.title.clone();
                 trailer_card(me, title_picture.clone(), name, false, move || crate::pages::player::play(trailer.clone()))
@@ -302,16 +341,27 @@ fn trailers(cards: Vec<TrailerCard>, title_picture: Option<String>, place: usize
                     let _ = open_url(url.clone());
                 })
             }
-        }
+        };
+        card.on_focus(move || {
+            if focused.with_untracked(|focused| *focused != at) {
+                focused.set(at);
+            }
+            if is_tv() {
+                glide.show_neighbours(at, count, TRAILER_WIDTH, TRAILER_GAP, 24.0);
+            }
+        })
     });
     let scroll = scroll()
         .element_ref(&row)
         .horizontal()
         .scrollbar(false)
-        .on_scroll(move |event: &ScrollEvent| arrows.scrolled(event))
+        .on_scroll(move |event: &ScrollEvent| {
+            arrows.scrolled(event);
+            glide.scrolled(event);
+        })
         .child(view().flex_row().gap(px(TRAILER_GAP)).px_6().py_3().children(cards));
     view()
-        .pt_8()
+        .pt(px(row_space()))
         .gap_3()
         .test_id("trailers")
         .child(text("Trailers").px_6().text_xl().font_weight(FontWeight::SEMIBOLD).text_color(theme().foreground))
@@ -322,17 +372,8 @@ fn trailers(cards: Vec<TrailerCard>, title_picture: Option<String>, place: usize
             TRAILER_WIDTH + TRAILER_GAP,
             |_| {},
         ))
-        .when(is_tv(), move |v| {
-            v.capture_keys(tv_focus::capture(&["up", "down"])).on_key_down(move |event: &nsh_core::keyboard::KeyEvent| match event.key.as_ref() {
-                "ArrowDown" => {
-                    focus.to_row_after(Some(place));
-                }
-                "ArrowUp" => {
-                    focus.to_row_before(place);
-                }
-                _ => {}
-            })
-        })
+        // Up and down to the rows around; right on the last trailer stays there.
+        .when(is_tv(), move |v| v.capture_keys(tv_focus::row_capture(move || focused.get() + 1 >= count)).on_key_down(tv_focus::row_keys(focus, place)))
 }
 
 /// How many of the cast to show; the rest is mostly bit parts.
@@ -347,13 +388,19 @@ pub fn cast_row(item: &Media, place: usize) -> Option<impl IntoElement> {
     }
     let focus = tv_focus::Scope::current();
     let server = server();
+    // On a TV: the person with the remote's focus, and the row's glides to the ones around.
+    let count = cast.len();
+    let focused = signal(0usize);
+    let row = element_ref();
+    let glide = crate::glide::Glide::new(row, true);
     Some(
         view()
-            .pt_8()
+            .pt(px(row_space()))
             .gap_3()
+            .test_id("cast")
             .child(text("Cast").px_6().text_xl().font_weight(FontWeight::SEMIBOLD).text_color(theme().foreground))
             .child(
-                scroll().horizontal().scrollbar(false).child(view().flex_row().gap_4().px_6().py_3().children(cast.into_iter().enumerate().map(move |(at, person)| {
+                scroll().element_ref(&row).horizontal().scrollbar(false).on_scroll(move |event: &ScrollEvent| glide.scrolled(event)).child(view().flex_row().gap_4().px_6().py_3().children(cast.into_iter().enumerate().map(move |(at, person)| {
                     let portrait = server.person_image_url(&person);
                     let initial = person.name.chars().next().map(String::from).unwrap_or_default();
                     let (id, name) = (person.id, person.name.clone());
@@ -385,6 +432,14 @@ pub fn cast_row(item: &Media, place: usize) -> Option<impl IntoElement> {
                         )
                         .child(text(person.name.clone()).mt_1().text_sm().font_weight(FontWeight::MEDIUM).number_of_lines(1).text_center().text_color(theme().foreground))
                         .child(person.role.clone().map(|role| text(role).text_xs().number_of_lines(1).text_center().text_color(theme().muted_foreground)));
+                    let card = card.on_focus(move || {
+                        if focused.with_untracked(|focused| *focused != at) {
+                            focused.set(at);
+                        }
+                        if is_tv() {
+                            glide.show_neighbours(at, count, 96.0, 16.0, 24.0);
+                        }
+                    });
                     if is_tv() && at == 0 {
                         let target = element_ref();
                         focus.set_row(place, target);
@@ -394,16 +449,7 @@ pub fn cast_row(item: &Media, place: usize) -> Option<impl IntoElement> {
                     }
                 }))),
             )
-            .when(is_tv(), move |v| {
-                v.capture_keys(tv_focus::capture(&["up", "down"])).on_key_down(move |event: &nsh_core::keyboard::KeyEvent| match event.key.as_ref() {
-                    "ArrowDown" => {
-                        focus.to_row_after(Some(place));
-                    }
-                    "ArrowUp" => {
-                        focus.to_row_before(place);
-                    }
-                    _ => {}
-                })
-            }),
+            // Up and down to the rows around; right on the last person stays there.
+            .when(is_tv(), move |v| v.capture_keys(tv_focus::row_capture(move || focused.get() + 1 >= count)).on_key_down(tv_focus::row_keys(focus, place))),
     )
 }
