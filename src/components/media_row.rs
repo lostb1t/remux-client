@@ -157,6 +157,7 @@ pub fn media_row(title: String, query: MediaQuery, variant: CardVariant, place: 
     // The row's scroll view and where it is scrolled to.
     let row = element_ref();
     let offset = stored(0.0_f32);
+    let arrows = ui::RowArrows::new(row);
     // The card at `at` has the remote's focus: the row scrolls so the card after it shows whole
     // too (and the one before it, going left), not only once the focus is on the last one on
     // screen. Android has only brought the focused card itself on screen.
@@ -236,12 +237,24 @@ pub fn media_row(title: String, query: MediaQuery, variant: CardVariant, place: 
                 // a `virtual_list`: the remote goes to a row's first card, which a list that
                 // reuses its cells for other items has no fixed view of.
                 let load = load.clone();
-                scroll()
+                let stride = width + ui::card_gap();
+                let length = move || count() as f32 * stride - ui::card_gap() + 2.0 * 24.0;
+                // More cards when an arrow moves the row near its end, as when it comes to rest.
+                let moved = {
+                    let load = load.clone();
+                    move |to: f32| {
+                        if to + 3.0 * window().width.0 >= length() {
+                            load();
+                        }
+                    }
+                };
+                let scroll = scroll()
                     .element_ref(&row)
                     .horizontal()
                     .scrollbar(false)
                     .on_scroll(move |event: &ScrollEvent| {
                         offset.with(|offset| *offset = event.offset.x.0);
+                        arrows.scrolled(event);
                         let now = (event.offset.x.0.max(0.0) / (width + ui::card_gap())) as usize;
                         if first.with_untracked(|first| *first != now) {
                             first.set(now);
@@ -290,7 +303,8 @@ pub fn media_row(title: String, query: MediaQuery, variant: CardVariant, place: 
                                     .style_when(move || !card_drawn(at.get()), |s| s.invisible())
                                 },
                             )),
-                    )
+                    );
+                arrows.around(scroll, length, (top_room(), height), stride, moved)
             }),
         )
 }
