@@ -144,7 +144,7 @@ version = "1.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "40c48f72fd53cd289104fc64099abca73db4166ad86ea0b4341abe65af83dadc"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -155,7 +155,7 @@ checksum = "291e6a250ff86cd4a820112fb8898808a366d8f9f58ce16d1f538353ad55747d"
 dependencies = [
  "anstyle",
  "once_cell_polyfill",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -537,7 +537,7 @@ dependencies = [
  "maybe-owned",
  "rustix",
  "rustix-linux-procfs",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
  "winx",
 ]
 
@@ -1350,7 +1350,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1828,7 +1828,7 @@ dependencies = [
  "gobject-sys",
  "libc",
  "system-deps",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -4652,7 +4652,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8a56d757972c98b346a9b766e3f02746cde6dd1cd1d1d563472929fdd74bec4d"
 dependencies = [
  "anyhow",
- "itertools 0.14.0",
+ "itertools 0.11.0",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -5054,7 +5054,7 @@ dependencies = [
 [[package]]
 name = "remux-macros"
 version = "0.0.0"
-source = "git+https://github.com/lostb1t/remux?rev=54632a286f881765b315c4409de654bafcc11d1e#54632a286f881765b315c4409de654bafcc11d1e"
+source = "git+https://github.com/lostb1t/remux?branch=main#6d4511a1d0f66763fb0ec93b317374f280fba23d"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -5064,7 +5064,7 @@ dependencies = [
 [[package]]
 name = "remux-sdks"
 version = "0.0.0"
-source = "git+https://github.com/lostb1t/remux?rev=54632a286f881765b315c4409de654bafcc11d1e#54632a286f881765b315c4409de654bafcc11d1e"
+source = "git+https://github.com/lostb1t/remux?branch=main#6d4511a1d0f66763fb0ec93b317374f280fba23d"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5105,7 +5105,7 @@ dependencies = [
 [[package]]
 name = "remux-utils"
 version = "0.0.0"
-source = "git+https://github.com/lostb1t/remux?rev=54632a286f881765b315c4409de654bafcc11d1e#54632a286f881765b315c4409de654bafcc11d1e"
+source = "git+https://github.com/lostb1t/remux?branch=main#6d4511a1d0f66763fb0ec93b317374f280fba23d"
 dependencies = [
  "moka",
  "nutype",
@@ -5393,7 +5393,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -5460,7 +5460,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -5953,7 +5953,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -7249,7 +7249,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -7828,7 +7828,7 @@ dependencies = [
  "memchr",
  "nix",
  "typed-path",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
  "zeroize",
  "zopfli",
 ]
