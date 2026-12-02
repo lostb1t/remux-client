@@ -144,3 +144,54 @@ for (const size of sizes) {
     });
   }, 180_000);
 }
+
+// The user's settings are the server's: one changed in Settings is there for another session,
+// which loads them from the server as it signs in, even with Back pressed right after the choice
+// (it went with the page: the save never got there). Put back after, so the test user stays as it
+// was.
+test("a subtitle setting is saved on the server", async () => {
+  const openSubtitles = async (app: Awaited<ReturnType<typeof open>>) => {
+    // The avatar on a phone; the menu's Settings on a wide window.
+    if (app.count("label:Settings") === 0) await app.press("label:Menu");
+    await app.press("label:Settings");
+    await app.press("label:Audio & subtitles");
+    await app.waitFor("label:/^Subtitles: /", { timeout: 15_000 });
+  };
+  const choose = async (app: Awaited<ReturnType<typeof open>>, mode: string) => {
+    await app.press("label:/^Subtitles: /");
+    await app.press(`label:${mode}`);
+    await app.press("label:Back");
+    await app.waitFor(`label:Subtitles: ${mode}`, { timeout: 15_000 });
+  };
+  const first = await signedIn(sizes[0]);
+  await shown(first, "settings-subtitles-save", async () => {
+    await openSubtitles(first);
+    await choose(first, "Always");
+  });
+  const second = await signedIn(sizes[0]);
+  await shown(second, "settings-subtitles-load", async () => {
+    await openSubtitles(second);
+    await second.waitFor("label:Subtitles: Always", { timeout: 15_000 });
+    await choose(second, "Default");
+    // The save of that, before the app goes.
+    await new Promise((done) => setTimeout(done, 2_000));
+  });
+}, 180_000);
+
+// A page of Settings opened from another goes back with a swipe to the right (on the web from
+// anywhere on it: Safari keeps the left edge for its own back), and with the header's back button.
+test("a settings page goes back with a swipe, and with Back (phone)", async () => {
+  const app = await signedIn(sizes[1]);
+  await shown(app, "settings-swipe-back", async () => {
+    await app.press("label:Settings");
+    await app.press("label:Audio & subtitles");
+    await app.waitFor("label:Back", { timeout: 5_000 });
+    await app.drag("text:/^Remembered choices/", { x: 250 });
+    await app.waitFor("label:Back", { state: "gone", timeout: 5_000 });
+    await app.waitFor("label:Audio & subtitles", { timeout: 5_000 });
+    await app.press("label:Audio & subtitles");
+    await app.waitFor("label:Back", { timeout: 5_000 });
+    await app.press("label:Back");
+    await app.waitFor("label:Back", { state: "gone", timeout: 5_000 });
+  });
+}, 120_000);

@@ -282,7 +282,7 @@ pub fn story_teaser(item: &Media) -> Option<View> {
                     .child(text(story).text_sm().line_height(px(22.0)).number_of_lines(3u32).text_color(theme().foreground))
                     .child(text("More").text_sm().font_weight(FontWeight::SEMIBOLD).text_color(theme().muted_foreground)),
             )
-            .child(crate::ui::sheet(open, title, move || info_sheet_content(&item))),
+            .child(crate::ui::sheet_full(open, title, move || info_sheet_content(&item))),
     )
 }
 

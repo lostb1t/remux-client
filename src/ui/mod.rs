@@ -21,7 +21,7 @@ pub use feedback::{empty, spinner};
 pub use field::{field, field_named, field_then, FieldKind};
 pub use media_card::{captioned_card, card_gap, card_size, grid_card, media_card};
 pub use menu::{menu_choice_at, menu_choice_checked, menu_group, menu_heading, menu_note, menu_row, menu_row_at, switch_row};
-pub use sheet::{sheet, sheet_focusing};
+pub use sheet::{sheet, sheet_focusing, sheet_full, sheet_pages};
 pub use read_more::read_more;
 pub use row_arrows::RowArrows;
 pub use skeleton::skeleton_box;

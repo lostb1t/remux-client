@@ -11,7 +11,7 @@ use crate::session;
 use crate::ui::{self, FieldKind, Size, Variant};
 
 /// The pages of the sheet.
-#[derive(Clone, Copy, PartialEq, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
 enum Page {
     #[default]
     Main,
@@ -20,6 +20,11 @@ enum Page {
     Password,
     Libraries,
     Playback,
+    Languages,
+    SubtitleMode,
+    SubtitleLanguage,
+    AudioLanguage,
+    MetadataLanguage,
 }
 
 impl Page {
@@ -31,76 +36,85 @@ impl Page {
             Page::Password => "Password",
             Page::Libraries => "Library order",
             Page::Playback => "Playback",
-        }
-    }
-
-    fn parent(self) -> Option<Page> {
-        match self {
-            Page::Main => None,
-            Page::Account | Page::Libraries | Page::Playback => Some(Page::Main),
-            Page::QuickConnect | Page::Password => Some(Page::Account),
+            Page::Languages => "Audio & subtitles",
+            Page::SubtitleMode => "Subtitles",
+            Page::SubtitleLanguage => "Subtitle language",
+            Page::AudioLanguage => "Audio language",
+            Page::MetadataLanguage => "Titles and descriptions",
         }
     }
 }
 
-/// Whether the sheet is open, and at which page.
+/// Whether the sheet is open.
 #[derive(Clone, Copy, PartialEq, Default)]
-struct Settings {
-    open: bool,
-    page: Page,
-}
+struct Open(bool);
 
-fn state() -> Signal<Settings> {
-    global::<Settings>()
+/// The way to the page shown: the first page first, each page opened from the one before it.
+fn path() -> Signal<Vec<Page>> {
+    global::<Vec<Page>>()
 }
 
 /// Opens the settings at their first page.
 pub fn open_settings() {
-    state().set(Settings { open: true, page: Page::Main });
+    path().set(vec![Page::Main]);
+    global::<Open>().set(Open(true));
 }
 
+/// Opens `page` over the one shown.
 fn go(page: Page) {
-    state().update(|state| state.page = page);
+    path().update(|path| path.push(page));
 }
 
 fn close() {
-    state().update(|state| state.open = false);
+    global::<Open>().set(Open(false));
 }
 
-/// The settings sheet, once for the app: in the shell.
+/// The settings sheet, once for the app: in the shell. Its pages slide in over each other, with
+/// the way back in its header (`ui::sheet_pages`).
 pub fn settings_host() -> impl IntoElement {
     let open = signal(false);
-    effect(move || open.set(state().with(|state| state.open)));
+    // Both ways between what the app asks (`open_settings`) and what the sheet shows (its close
+    // button, a swipe down).
+    effect(move || open.set(global::<Open>().get().0));
     effect(move || {
         let shown = open.get();
         untracked(|| {
-            if !shown && state().with(|state| state.open) {
-                state().update(|state| state.open = false);
+            if !shown && global::<Open>().get().0 {
+                close();
             }
         });
     });
-    ui::sheet(open, "Settings", move || {
-        dynamic(move || {
-            let page = state().with(|state| state.page);
-            untracked(move || {
-                view()
-                    .gap_4()
-                    .child(page.parent().map(|parent| {
-                        ui::menu_group(vec![ui::menu_row(Some(Phosphor::CaretLeft), format!("Back to {}", parent.title()), false, move || go(parent))])
-                    }))
-                    .child(page.parent().map(|_| ui::menu_heading(page.title())))
-                    .child(match page {
-                        Page::Main => main_page().into_element(),
-                        Page::Account => account_page().into_element(),
-                        Page::QuickConnect => quick_connect_page().into_element(),
-                        Page::Password => password_page().into_element(),
-                        Page::Libraries => libraries_page().into_element(),
-                        Page::Playback => playback_page().into_element(),
-                    })
-                    .into_element()
-            })
+    ui::sheet_pages(open, path(), "Settings", |page: &Page| SharedString::from(page.title()), |page: &Page| page_of(*page))
+}
+
+/// What is on a page. A TV has no back button in the header, which a remote would have to go up
+/// to: its way back is the first row.
+fn page_of(page: Page) -> AnyElement {
+    let before = untracked(|| path().with(|path| path.len().checked_sub(2).and_then(|at| path.get(at).copied())));
+    view()
+        .gap_4()
+        .child((crate::ui::tokens::is_tv() && page != Page::Main).then(|| {
+            let before = before.unwrap_or(Page::Main);
+            ui::menu_group(vec![ui::menu_row(Some(Phosphor::CaretLeft), format!("Back to {}", before.title()), false, || {
+                path().update(|path| {
+                    path.pop();
+                })
+            })])
+        }))
+        .child(match page {
+            Page::Main => main_page().into_element(),
+            Page::Account => account_page().into_element(),
+            Page::QuickConnect => quick_connect_page().into_element(),
+            Page::Password => password_page().into_element(),
+            Page::Libraries => libraries_page().into_element(),
+            Page::Playback => playback_page().into_element(),
+            Page::Languages => languages_page().into_element(),
+            Page::SubtitleMode => subtitle_mode_page().into_element(),
+            Page::SubtitleLanguage => language_page(Which::Subtitles).into_element(),
+            Page::AudioLanguage => language_page(Which::Audio).into_element(),
+            Page::MetadataLanguage => metadata_language_page().into_element(),
         })
-    })
+        .into_element()
 }
 
 /// What happened to the last thing asked for: shown under it.
@@ -109,11 +123,6 @@ fn outcome(message: Signal<Option<String>>) -> impl IntoElement {
 }
 
 fn main_page() -> impl IntoElement {
-    let remux = resource(|| Some(()), |(), _| async { Ok::<_, String>(server().is_remux().await) });
-    let admin = resource(|| Some(()), |(), _| async {
-        let server = server();
-        Ok::<_, String>(server.is_remux().await && server.is_admin().await)
-    });
     let server = server();
     let username = server.username.clone();
     let admin_url = format!("{}/web/#/dashboard", server.address());
@@ -123,7 +132,7 @@ fn main_page() -> impl IntoElement {
         .child(ui::menu_group(vec![ui::menu_row(Some(Phosphor::UserCircle), if username.is_empty() { "User".to_owned() } else { username }, true, || go(Page::Account))]))
         // The dashboard of a Remux server, for its administrators: the system's browser opens it.
         .child(when(
-            move || admin.get().unwrap_or(false),
+            || crate::account::is_remux() && crate::account::is_admin(),
             move || {
                 let url = admin_url.clone();
                 ui::menu_group(vec![ui::menu_row(Some(Phosphor::Gauge), "Admin dashboard", true, move || {
@@ -132,10 +141,10 @@ fn main_page() -> impl IntoElement {
             },
         ))
         .child(dynamic(move || {
-            let mut rows = Vec::new();
+            let mut rows = vec![ui::menu_row(None, "Audio & subtitles", true, || go(Page::Languages))];
             // Playback has what only a Remux server does something with (the HDR switch comes with
             // the player).
-            if remux.get().unwrap_or(false) || crate::capabilities::display_hdr().screen_shows_hdr() || cfg!(target_os = "android") {
+            if crate::account::is_remux() || crate::capabilities::display_hdr().screen_shows_hdr() || cfg!(target_os = "android") {
                 rows.push(ui::menu_row(None, "Playback", true, || go(Page::Playback)));
             }
             rows.push(ui::menu_row(None, "Library order", true, || go(Page::Libraries)));
@@ -342,7 +351,6 @@ fn libraries_page() -> impl IntoElement {
 }
 
 fn playback_page() -> impl IntoElement {
-    let remux = resource(|| Some(()), |(), _| async { Ok::<_, String>(server().is_remux().await) });
     let hdr = crate::capabilities::display_hdr();
     view()
         .gap_3()
@@ -371,7 +379,7 @@ fn playback_page() -> impl IntoElement {
                 ))
         }))
         .child(when(
-            move || remux.get().unwrap_or(false),
+            crate::account::is_remux,
             || {
                 view()
                     .gap_3()
@@ -408,4 +416,175 @@ fn playback_page() -> impl IntoElement {
             },
         ))
         .child(text(hdr.describe()).text_center().text_size(px(13.0)).text_color(theme().muted_foreground))
+}
+
+/// How a language is picked and saved: audio and subtitles by the three-letter code the files of a
+/// title name theirs with, titles by the two-letter tag.
+#[derive(Clone, Copy, PartialEq)]
+enum Code {
+    Three,
+    Two,
+}
+
+impl Code {
+    fn of(self, culture: &crate::account::Language) -> &str {
+        match self {
+            Code::Three => &culture.three,
+            Code::Two => &culture.two,
+        }
+    }
+}
+
+/// The name of a language by its code, or the code as it is while the names have not come.
+fn language_name(cultures: &[crate::account::Language], code: Option<&str>, by: Code, unset: &str) -> String {
+    match code.filter(|code| !code.is_empty()) {
+        None => unset.to_owned(),
+        Some(code) => cultures
+            .iter()
+            .find(|culture| by.of(culture).eq_ignore_ascii_case(code))
+            .map_or_else(|| code.to_owned(), |culture| culture.name.clone()),
+    }
+}
+
+fn subtitle_mode_name(mode: &crate::sdks::SubtitleMode) -> &'static str {
+    use crate::sdks::SubtitleMode::*;
+    match mode {
+        Default => "Default",
+        Always => "Always",
+        OnlyForced => "Only forced",
+        None => "None",
+        Smart => "Smart",
+    }
+}
+
+fn subtitle_mode_detail(mode: &crate::sdks::SubtitleMode) -> &'static str {
+    use crate::sdks::SubtitleMode::*;
+    match mode {
+        Default => "The title's own default: the subtitles it marks as default or forced.",
+        Always => "Always show subtitles, in your language where there are some.",
+        OnlyForced => "Only the subtitles that translate foreign speech.",
+        None => "Never show subtitles on their own.",
+        Smart => "Subtitles only when the audio is not in your language.",
+    }
+}
+
+/// What went wrong loading or saving the settings, where it happened.
+fn problem() -> impl IntoElement {
+    when(|| crate::account::problem().is_some(), || ui::menu_note(|| SharedString::from(crate::account::problem().unwrap_or_default())))
+}
+
+/// Audio and subtitles: what the server picks as a title starts (the person can still change it
+/// in the player).
+fn languages_page() -> impl IntoElement {
+    use crate::account::{self, config};
+    account::load_if_missing();
+    let flag = |label: &'static str, read: fn(&crate::sdks::UserConfiguration) -> bool, write: fn(&mut crate::sdks::UserConfiguration, bool)| {
+        ui::switch_row(label, move || config().as_ref().is_some_and(read), move |on| account::change(|config| write(config, on)))
+    };
+    view()
+        .gap_3()
+        .child(problem())
+        .child(dynamic(move || {
+            let current = config();
+            let languages = account::languages();
+            let mode = current.as_ref().map(|config| config.subtitle_mode.clone()).unwrap_or_default();
+            let subtitles = current.as_ref().and_then(|config| config.subtitle_language_preference.clone());
+            let audio = current.as_ref().and_then(|config| config.audio_language_preference.clone());
+            ui::menu_group(vec![
+                ui::menu_row(None, format!("Subtitles: {}", subtitle_mode_name(&mode)), true, || go(Page::SubtitleMode)),
+                ui::menu_row(None, format!("Subtitle language: {}", language_name(&languages, subtitles.as_deref(), Code::Three, "Automatic")), true, || go(Page::SubtitleLanguage)),
+                ui::menu_row(None, format!("Audio language: {}", language_name(&languages, audio.as_deref(), Code::Three, "Automatic")), true, || go(Page::AudioLanguage)),
+            ])
+            .into_element()
+        }))
+        .child(ui::menu_group(vec![
+            flag("Play the default audio track", |c| c.play_default_audio_track, |c, on| c.play_default_audio_track = on),
+            flag("Remember my audio choice", |c| c.remember_audio_selections, |c, on| c.remember_audio_selections = on),
+            flag("Remember my subtitle choice", |c| c.remember_subtitle_selections, |c, on| c.remember_subtitle_selections = on),
+        ]))
+        .child(ui::menu_note("Remembered choices carry over to the next episode of a show. These settings are kept on the server, for every device you sign in on."))
+        .child(when(
+            crate::account::is_remux,
+            move || ui::menu_group(vec![ui::menu_row(None, "Titles and descriptions", true, || go(Page::MetadataLanguage))]),
+        ))
+}
+
+/// When subtitles show.
+fn subtitle_mode_page() -> impl IntoElement {
+    use crate::sdks::SubtitleMode;
+    view().gap_3().child(problem()).child(dynamic(move || {
+        let current = crate::account::config().map(|config| config.subtitle_mode).unwrap_or_default();
+        ui::menu_group(
+            [SubtitleMode::Default, SubtitleMode::Smart, SubtitleMode::Always, SubtitleMode::OnlyForced, SubtitleMode::None]
+                .into_iter()
+                .map(|mode| {
+                    let chosen = mode.to_string() == current.to_string();
+                    let wanted = mode.clone();
+                    ui::menu_choice_checked(subtitle_mode_name(&mode), Some(subtitle_mode_detail(&mode).to_owned()), chosen, move || {
+                        let wanted = wanted.clone();
+                        crate::account::change(move |config| config.subtitle_mode = wanted);
+                    })
+                })
+                .collect(),
+        )
+        .into_element()
+    }))
+}
+
+#[derive(Clone, Copy)]
+enum Which {
+    Subtitles,
+    Audio,
+}
+
+/// A list of languages to pick one from, `unset` (the server's own choice) first.
+fn language_choices(unset: &'static str, current: Option<String>, by: Code, choose: impl Fn(Option<String>) + Clone + 'static) -> AnyElement {
+    let current = current.filter(|code| !code.is_empty());
+    let mut rows = vec![ui::menu_choice_checked(unset, None, current.is_none(), {
+        let choose = choose.clone();
+        move || choose(None)
+    })];
+    rows.extend(crate::account::languages().into_iter().map(|language| {
+        let code = by.of(&language).to_owned();
+        let chosen = current.as_deref().is_some_and(|current| current.eq_ignore_ascii_case(&code));
+        let choose = choose.clone();
+        ui::menu_choice_checked(language.name, None, chosen, move || choose(Some(code.clone())))
+    }));
+    ui::menu_group(rows).into_element()
+}
+
+/// The language of the subtitles or of the audio that is picked first; automatic leaves it to the
+/// title.
+fn language_page(which: Which) -> impl IntoElement {
+    view().gap_3().child(problem()).child(dynamic(move || {
+        let current = crate::account::config().and_then(|config| match which {
+            Which::Subtitles => config.subtitle_language_preference,
+            Which::Audio => config.audio_language_preference,
+        });
+        language_choices("Automatic", current, Code::Three, move |code| {
+            crate::account::change(move |config| match which {
+                Which::Subtitles => config.subtitle_language_preference = code,
+                Which::Audio => config.audio_language_preference = code,
+            })
+        })
+    }))
+}
+
+/// The language the titles, descriptions and genres are shown in (Remux): by default the
+/// server's own.
+fn metadata_language_page() -> impl IntoElement {
+    use crate::sdks::{MetadataLanguage, UserConfigurationRemux};
+    view()
+        .gap_3()
+        .child(problem())
+        .child(dynamic(move || {
+            let current = crate::account::config().and_then(|config| config.remux).and_then(|remux| remux.metadata_language).map(|language| language.to_string());
+            language_choices("Server default", current, Code::Two, |code| {
+                crate::account::change(move |config| {
+                    let language = code.as_deref().and_then(|code| code.parse::<MetadataLanguage>().ok());
+                    config.remux.get_or_insert_with(UserConfigurationRemux::default).metadata_language = language;
+                })
+            })
+        }))
+        .child(ui::menu_note("The language of titles, descriptions and genres. Titles come back in it as you open them again."))
 }

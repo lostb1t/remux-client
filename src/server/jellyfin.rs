@@ -227,13 +227,26 @@ impl JellyfinServer {
         }
     }
 
-    /// Whether the user is an administrator of the server.
-    pub async fn is_admin(&self) -> bool {
+    /// The user's settings on the server (subtitles, audio, the language of the titles), and
+    /// whether the user is an administrator of it.
+    pub async fn me(&self) -> Result<(sdks::UserConfiguration, bool)> {
+        let user = self.client.execute(sdks::GetCurrentUser).await?;
+        Ok((user.configuration.unwrap_or_default(), user.policy.is_administrator))
+    }
+
+    /// Saves the user's settings: all of them, as the server keeps what is sent.
+    pub async fn save_user_configuration(&self, config: sdks::UserConfiguration) -> Result<()> {
         self.client
-            .execute(sdks::GetCurrentUser)
-            .await
-            .map(|user| user.policy.is_administrator)
-            .unwrap_or(false)
+            .execute(sdks::UpdateUserConfiguration { user_id: self.user_id, config })
+            .await?;
+        // Titles and their streams come back as the new settings make them.
+        invalidate_cache();
+        Ok(())
+    }
+
+    /// The languages the server knows (what its own web client offers to pick from).
+    pub async fn cultures(&self) -> Result<Vec<sdks::CultureDto>> {
+        Ok(self.client.execute(sdks::GetCultures).await?)
     }
 
     pub fn user_id(&self) -> Uuid {

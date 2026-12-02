@@ -349,7 +349,7 @@ pub fn hero_item(media: Media, kind: HeroKind, autofocus: bool, on_open: impl Fn
         )
         .child((large && kind == HeroKind::Page).then(|| {
             let media = media.clone();
-            ui::sheet(info_open, media.title.clone(), move || crate::components::info_sheet_content(&media))
+            ui::sheet_full(info_open, media.title.clone(), move || crate::components::info_sheet_content(&media))
         }))
 }
 
