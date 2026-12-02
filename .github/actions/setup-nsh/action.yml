@@ -11,8 +11,8 @@ inputs:
     description: The key of cargo's build cache (one per platform).
     required: true
   nsh-version:
-    description: The NSH release (nsh.json's crates are nsh-* 0.7.0).
-    default: v0.7.0
+    description: The NSH release (nsh.json's crates are nsh-* 0.8.0).
+    default: v0.8.0
 
 runs:
   using: composite
