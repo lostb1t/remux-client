@@ -59,11 +59,13 @@ struct Request {
     /// The subtitle to show from the start (`Some(None)`: none), else the stream's.
     subtitle: Option<Option<i64>>,
     start_ms: Option<f64>,
+    /// A stream the server makes, not the file as it is: after the player failed on the file.
+    transcode: bool,
 }
 
 impl Request {
     fn of(media: Media) -> Self {
-        Self { media, source: None, audio: None, burned: None, subtitle: None, start_ms: None }
+        Self { media, source: None, audio: None, burned: None, subtitle: None, start_ms: None, transcode: false }
     }
 
     /// This again, from `at` (ms).
@@ -184,7 +186,7 @@ fn player(request: Request) -> impl IntoElement {
                 Some(device) => Capabilities::chromecast(&device.model),
                 None => Capabilities::detect(),
             };
-            let resolved = stream::resolve(&server, &item, source.as_ref(), &capabilities, asked.audio, asked.burned)
+            let resolved = stream::resolve(&server, &item, source.as_ref(), &capabilities, asked.audio, asked.burned, asked.transcode)
                 .await
                 .map_err(|error| error.to_string())?;
             Ok::<_, String>((item, Rc::new(resolved), device, server))
@@ -563,6 +565,13 @@ fn playback(
                     live_retries.with(|retries| *retries += 1);
                     log::error!("live channel stopped, starting it again: {error}");
                     start(request.clone());
+                    return;
+                }
+                // The file as it is, which the player could not play (a codec, a container, a
+                // decoder that gave up): asked again, once, as a stream the server makes of it.
+                if direct && !live && !request.transcode {
+                    log::error!("the player failed on the file, asking for it transcoded: {error}");
+                    start(Request { transcode: true, ..resume() });
                     return;
                 }
                 failed.set(Some(error.to_owned()));

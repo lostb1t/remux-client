@@ -202,7 +202,7 @@ async fn resolve(tracks: &[Media]) -> bool {
     let capabilities = Capabilities::detect();
     let mut added = false;
     for chunk in missing.chunks(6) {
-        let answers = futures::future::join_all(chunk.iter().map(|track| stream::resolve(&server, track, None, &capabilities, None, None))).await;
+        let answers = futures::future::join_all(chunk.iter().map(|track| stream::resolve(&server, track, None, &capabilities, None, None, false))).await;
         for (track, answer) in chunk.iter().zip(answers) {
             // Only a stream the server makes: what plays as it is keeps its file.
             match answer {

@@ -99,6 +99,7 @@ async fn playback_source(
     embedded_text: bool,
     audio: Option<i64>,
     burned_subtitle: Option<i64>,
+    transcode: bool,
 ) -> Result<(Option<String>, sdks::MediaSourceInfo)> {
     let info = server
         .api()
@@ -111,9 +112,10 @@ async fn playback_source(
                 media_source_id: source.map(|s| s.id.simple().to_string()),
                 audio_stream_index: audio.map(|a| a as i32),
                 // No engine picks one of the audio tracks of a file itself: another track than the
-                // one the file starts with is only had from a stream the server makes of it.
-                enable_direct_play: audio.map(|_| false),
-                enable_direct_stream: audio.map(|_| false),
+                // one the file starts with is only had from a stream the server makes of it; nor
+                // is the file played as it is after the player failed on it.
+                enable_direct_play: (audio.is_some() || transcode).then_some(false),
+                enable_direct_stream: (audio.is_some() || transcode).then_some(false),
                 // -1 asks for none: otherwise the server picks one by the user's preference, and
                 // burns a picture one in, which means a transcode.
                 subtitle_stream_index: Some(burned_subtitle.map_or(-1, |s| s as i32)),
@@ -141,6 +143,8 @@ pub async fn resolve(
     audio: Option<i64>,
     // A picture subtitle to burn into the video.
     burned_subtitle: Option<i64>,
+    // A stream the server makes, never the file as it is.
+    transcode: bool,
 ) -> Result<ResolvedStream> {
     debug!(
         "playback info for {} ({:?}): source {:?}, audio {audio:?}, burned subtitle {burned_subtitle:?}",
@@ -152,10 +156,10 @@ pub async fn resolve(
     // The player reads the text subtitles of a file it plays as it is from the file itself: the
     // server is told so by the profile. A stream the server makes has no such subtitles in it,
     // so then it is asked again, for WebVTT.
-    let (mut play_session_id, mut media_source) = playback_source(server, item, source, capabilities, dolby_vision, true, audio, burned_subtitle).await?;
+    let (mut play_session_id, mut media_source) = playback_source(server, item, source, capabilities, dolby_vision, true, audio, burned_subtitle, transcode).await?;
     if media_source.transcoding_url.is_some() {
         (play_session_id, media_source) =
-            playback_source(server, item, source, capabilities, dolby_vision, false, audio, burned_subtitle).await?;
+            playback_source(server, item, source, capabilities, dolby_vision, false, audio, burned_subtitle, transcode).await?;
     }
 
     debug!(
