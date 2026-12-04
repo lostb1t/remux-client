@@ -81,11 +81,11 @@ fetch ffmpeg "$FFMPEG" https://github.com/FFmpeg/FFmpeg.git
   cd "$work/ffmpeg"
   ./configure --prefix="$prefix" --libdir="$prefix/lib" --enable-pic --disable-shared --enable-static \
     --disable-programs --disable-doc --disable-debug --disable-encoders --disable-muxers \
-    --disable-indevs --disable-outdevs --disable-devices --disable-vdpau \
-    --disable-xlib --disable-libxcb --disable-sdl2 --disable-vulkan \
+    --disable-indevs --disable-outdevs --disable-devices \
     --enable-encoder=mjpeg,png --enable-muxer=null --pkg-config-flags=--static \
+    --disable-autodetect --enable-zlib --enable-iconv \
     --enable-vaapi --enable-libdrm --enable-ffnvcodec --enable-nvdec \
-    --enable-libdav1d --enable-openssl --enable-zlib --disable-bzlib >/dev/null
+    --enable-libdav1d --enable-openssl >/dev/null
   grep -E '^#define CONFIG_(VAAPI|NVDEC|LIBDRM) 1' config.h
   make -j"$jobs" >/dev/null
   make install >/dev/null
@@ -105,7 +105,7 @@ fetch libass "$LIBASS" https://github.com/libass/libass.git
 echo "-- libplacebo $LIBPLACEBO"
 fetch libplacebo "$LIBPLACEBO" https://code.videolan.org/videolan/libplacebo.git
 static_meson "$work/libplacebo" -Dvulkan=disabled -Dopengl=enabled -Dd3d11=disabled -Dshaderc=disabled \
-  -Dglslang=disabled -Dlcms=disabled -Ddovi=enabled -Dlibdovi=disabled -Ddemos=false -Dtests=false
+  -Dglslang=disabled -Dlcms=disabled -Dunwind=disabled -Ddovi=enabled -Dlibdovi=disabled -Ddemos=false -Dtests=false
 
 # mpv's DRM support (which VA-API's goes through) needs it.
 echo "-- libdisplay-info $LIBDISPLAY_INFO"
@@ -125,7 +125,7 @@ meson setup --reconfigure "$work/mpv/build" "$work/mpv" --prefix="$prefix" --lib
   -Dcuda-hwaccel=enabled -Dcuda-interop=enabled -Dgbm=disabled -Dsdl2-audio=disabled -Dsdl2-video=disabled -Djack=disabled \
   -Dpipewire=disabled -Dopenal=disabled -Dsndio=disabled -Dlibarchive=disabled -Dlibbluray=disabled \
   -Ddvdnav=disabled -Dcdda=disabled -Drubberband=disabled -Dzimg=disabled -Duchardet=disabled \
-  -Dlcms2=disabled -Diconv=enabled -Dcaca=disabled -Dsixel=disabled -Djpeg=disabled \
+  -Dlcms2=disabled -Diconv=enabled -Dcaca=disabled -Dsixel=disabled -Djpeg=disabled -Dvapoursynth=disabled \
   -Dgl=enabled -Degl=enabled -Dplain-gl=enabled -Dalsa=enabled -Dpulse=enabled \
   -Dc_link_args="-Wl,-Bsymbolic -Wl,--exclude-libs,ALL -Wl,--no-as-needed -lstdc++ -Wl,--as-needed" >/dev/null
 ninja -C "$work/mpv/build" >/dev/null
