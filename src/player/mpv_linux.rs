@@ -1,4 +1,5 @@
-//! The video player on Linux: mpv (the system's `libmpv.so.2`, loaded as the player starts) as the
+//! The video player on Linux: mpv (the `libmpv.so.2` that comes with the app, in `lib/` beside it,
+//! else the system's; loaded as the player starts) as the
 //! native component `remux.mpv`, drawing with its OpenGL render API into a GTK `GLArea`, which NSH
 //! lays out with the rest: its controls go over it. It takes what `remux.exo` (Android) and the
 //! Mac's `remux.mpv` take: the props `source`, `paused`, `subtitle`, `audio`, `rate`, `volume` and
@@ -35,6 +36,10 @@ const RENDER_PARAM_API_TYPE: c_int = 1;
 const RENDER_PARAM_OPENGL_INIT_PARAMS: c_int = 2;
 const RENDER_PARAM_OPENGL_FBO: c_int = 3;
 const RENDER_PARAM_FLIP_Y: c_int = 4;
+const RENDER_PARAM_DRM_DISPLAY_V2: c_int = 16;
+// EGL_EXT_device_query and EGL_EXT_device_drm_render_node.
+const EGL_DEVICE_EXT: c_int = 0x322C;
+const EGL_DRM_RENDER_NODE_FILE_EXT: c_int = 0x3377;
 
 #[repr(C)]
 struct RenderParam {
@@ -46,6 +51,17 @@ struct RenderParam {
 struct OpenGlInitParams {
     get_proc_address: unsafe extern "C" fn(*mut c_void, *const c_char) -> *mut c_void,
     get_proc_address_ctx: *mut c_void,
+}
+
+/// mpv_opengl_drm_params_v2: only `render_fd` (the GPU VA-API decodes on); the rest is for mpv's
+/// own DRM output, which it does not have here.
+#[repr(C)]
+struct DrmParams {
+    fd: c_int,
+    crtc_id: c_int,
+    connector_id: c_int,
+    atomic_request_ptr: *mut c_void,
+    render_fd: c_int,
 }
 
 #[repr(C)]
@@ -90,6 +106,7 @@ struct Api {
     render_render: unsafe extern "C" fn(*mut c_void, *mut RenderParam) -> c_int,
     render_free: unsafe extern "C" fn(*mut c_void),
     egl_get_proc_address: unsafe extern "C" fn(*const c_char) -> *mut c_void,
+    egl_get_current_display: unsafe extern "C" fn() -> *mut c_void,
 }
 
 // SAFETY: plain C functions of libraries that stay loaded.
@@ -99,8 +116,24 @@ unsafe impl Sync for Api {}
 fn api() -> Option<&'static Api> {
     static API: std::sync::OnceLock<Option<Api>> = std::sync::OnceLock::new();
     API.get_or_init(|| {
-        // SAFETY: loading the system's libmpv and libEGL runs their initialisers only.
-        let mpv = ["libmpv.so.2", "libmpv.so"].iter().find_map(|name| unsafe { libloading::Library::new(name) }.ok());
+        // The app's own libmpv (scripts/build-linux-mpv.sh), else the system's (`cargo run`, a
+        // package of a distribution that leaves it out).
+        let bundled = std::env::current_exe()
+            .ok()
+            .and_then(|exe| Some(exe.parent()?.join("lib/libmpv.so.2")))
+            .filter(|path| path.exists());
+        let names = bundled.into_iter().map(std::ffi::OsString::from).chain(["libmpv.so.2".into(), "libmpv.so".into()]);
+        // SAFETY: loading libmpv and the system's libEGL runs their initialisers only.
+        let mpv = names.into_iter().find_map(|name| match unsafe { libloading::Library::new(&name) } {
+            Ok(library) => {
+                log::info!("libmpv: {}", name.to_string_lossy());
+                Some(library)
+            }
+            Err(error) => {
+                log::debug!("libmpv: {error}");
+                None
+            }
+        });
         let egl = unsafe { libloading::Library::new("libEGL.so.1") }.ok();
         let (Some(mpv), Some(egl)) = (mpv, egl) else {
             log::error!("no libmpv (or libEGL): install mpv's library (libmpv2) for the video player");
@@ -135,6 +168,7 @@ fn api() -> Option<&'static Api> {
             render_render: function!(mpv, b"mpv_render_context_render\0"),
             render_free: function!(mpv, b"mpv_render_context_free\0"),
             egl_get_proc_address: function!(egl, b"eglGetProcAddress\0"),
+            egl_get_current_display: function!(egl, b"eglGetCurrentDisplay\0"),
             _mpv: mpv,
             _egl: egl,
         })
@@ -154,6 +188,45 @@ unsafe extern "C" fn get_proc_address(_ctx: *mut c_void, name: *const c_char) ->
     }
 }
 
+/// The render node of the GPU GTK draws with (its EGL display's device), for mpv to decode on with
+/// VA-API: its frames go to OpenGL without a copy only from the same GPU (a laptop has two). Else
+/// the first GPU's. None: no GPU to decode on, mpv decodes in software.
+fn render_node(api: &Api) -> Option<std::fs::File> {
+    type QueryDisplay = unsafe extern "C" fn(*mut c_void, c_int, *mut isize) -> c_int;
+    type QueryDevice = unsafe extern "C" fn(*mut c_void, c_int) -> *const c_char;
+    // SAFETY: EGL's calls with the current display (GTK's, made current for the area), and its
+    // extensions' functions by their names, with their signatures (EGL_EXT_device_query).
+    let gtk = unsafe {
+        let display = (api.egl_get_current_display)();
+        let query_display = (api.egl_get_proc_address)(c"eglQueryDisplayAttribEXT".as_ptr());
+        let query_device = (api.egl_get_proc_address)(c"eglQueryDeviceStringEXT".as_ptr());
+        if display.is_null() || query_display.is_null() || query_device.is_null() {
+            None
+        } else {
+            let query_display: QueryDisplay = std::mem::transmute(query_display);
+            let query_device: QueryDevice = std::mem::transmute(query_device);
+            let mut device: isize = 0;
+            if query_display(display, EGL_DEVICE_EXT, &mut device) != 0 && device != 0 {
+                let node = query_device(device as *mut c_void, EGL_DRM_RENDER_NODE_FILE_EXT);
+                (!node.is_null()).then(|| CStr::from_ptr(node).to_string_lossy().into_owned())
+            } else {
+                None
+            }
+        }
+    };
+    let path = gtk.unwrap_or_else(|| "/dev/dri/renderD128".to_owned());
+    match std::fs::OpenOptions::new().read(true).write(true).open(&path) {
+        Ok(file) => {
+            log::info!("video decodes on {path}");
+            Some(file)
+        }
+        Err(error) => {
+            log::info!("no GPU to decode on ({path}: {error})");
+            None
+        }
+    }
+}
+
 /// mpv asks for a new frame (from its own thread): the area draws again on its next tick.
 unsafe extern "C" fn on_update(flag: *mut c_void) {
     // SAFETY: `flag` is the `AtomicBool` the player keeps alive while mpv has its render context.
@@ -165,6 +238,8 @@ struct Player {
     api: &'static Api,
     mpv: *mut c_void,
     render: Cell<*mut c_void>,
+    /// The GPU mpv decodes on (VA-API), open until the renderer is freed.
+    gpu: RefCell<Option<std::fs::File>>,
     /// mpv wants to draw again (set from its thread).
     dirty: Arc<AtomicBool>,
     loaded: Cell<bool>,
@@ -208,6 +283,7 @@ impl Player {
                 api,
                 mpv,
                 render: Cell::new(std::ptr::null_mut()),
+                gpu: RefCell::new(None),
                 dirty: Arc::new(AtomicBool::new(true)),
                 loaded: Cell::new(false),
                 file_loaded: Cell::new(false),
@@ -406,11 +482,22 @@ impl Mpv {
                 }
                 let mut init = OpenGlInitParams { get_proc_address, get_proc_address_ctx: std::ptr::null_mut() };
                 let api_type = c("opengl");
-                let mut params = [
+                let gpu = render_node(player.api);
+                let mut drm = DrmParams {
+                    fd: -1,
+                    crtc_id: -1,
+                    connector_id: -1,
+                    atomic_request_ptr: std::ptr::null_mut(),
+                    render_fd: gpu.as_ref().map_or(-1, std::os::fd::AsRawFd::as_raw_fd),
+                };
+                let mut params = vec![
                     RenderParam { kind: RENDER_PARAM_API_TYPE, data: api_type.as_ptr() as *mut c_void },
                     RenderParam { kind: RENDER_PARAM_OPENGL_INIT_PARAMS, data: (&mut init as *mut OpenGlInitParams).cast() },
-                    RenderParam { kind: RENDER_PARAM_INVALID, data: std::ptr::null_mut() },
                 ];
+                if gpu.is_some() {
+                    params.push(RenderParam { kind: RENDER_PARAM_DRM_DISPLAY_V2, data: (&mut drm as *mut DrmParams).cast() });
+                }
+                params.push(RenderParam { kind: RENDER_PARAM_INVALID, data: std::ptr::null_mut() });
                 let mut render = std::ptr::null_mut();
                 // SAFETY: the parameters live through the call, as libmpv's render.h says.
                 let made = unsafe { (player.api.render_create)(&mut render, player.mpv, params.as_mut_ptr()) };
@@ -419,6 +506,8 @@ impl Mpv {
                     return;
                 }
                 player.render.set(render);
+                // Open as long as the renderer: mpv decodes on it.
+                player.gpu.replace(gpu);
                 // SAFETY: the flag lives as long as the player, which frees the context first.
                 unsafe { (player.api.render_set_update_callback)(render, Some(on_update), Arc::as_ptr(&player.dirty) as *mut c_void) };
             });

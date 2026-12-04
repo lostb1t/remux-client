@@ -2,9 +2,9 @@ name: Build Desktop
 
 # The macOS, Windows and Linux apps (`nsh package`), each on a runner of its own system. Other
 # workflows use this one and take the `desktop-<os>` artifacts. On a Mac the video player is mpv
-# (the `RemuxMpv` framework, built here and put into the app); on Linux it is mpv too, the system's
-# libmpv (the `libmpv2` package), loaded as the player starts; on Windows the app plays nothing yet
-# (PLAN.md).
+# (the `RemuxMpv` framework, built here and put into the app); on Linux it is mpv too, a libmpv built
+# here (scripts/build-linux-mpv.sh) that goes in the app's `lib/`, loaded as the player starts; on
+# Windows the app plays nothing yet (PLAN.md).
 on:
   workflow_call:
     inputs:
@@ -71,16 +71,32 @@ jobs:
         if: matrix.os == 'macos' && steps.mpv.outputs.cache-hit != 'true'
         run: scripts/build-macos-framework.sh Release
 
-      # The Linux player loads libmpv and libEGL when it starts (`src/player/mpv_linux.rs`), so the
-      # build does not need them; here the functions it loads are checked against Ubuntu's.
-      - name: Check the player's libmpv functions (Linux)
+      # The Linux player's libmpv (`src/player/mpv_linux.rs` loads it as the player starts), kept
+      # between runs (its source is the script and the versions in it).
+      - name: Cache libmpv (Linux)
+        if: matrix.os == 'linux'
+        id: libmpv
+        uses: actions/cache@v4
+        with:
+          path: linux/build/mpv
+          key: remux-libmpv-${{ runner.arch }}-${{ hashFiles('scripts/build-linux-mpv.sh') }}
+
+      - name: Build libmpv (Linux)
+        if: matrix.os == 'linux' && steps.libmpv.outputs.cache-hit != 'true'
+        run: |
+          scripts/build-linux-mpv.sh deps
+          scripts/build-linux-mpv.sh
+
+      # The functions the player loads, checked against that libmpv and the system's libEGL; and
+      # what the libraries link, nothing a desktop might lack (or they bring it themselves).
+      - name: Check libmpv (Linux)
         if: matrix.os == 'linux'
         run: |
           set -euo pipefail
-          sudo apt-get install -y -qq libmpv2 libegl1
-          lib() { ldconfig -p | awk -v name="$1" '$1 == name { print $NF; exit }'; }
-          mpv=$(lib libmpv.so.2); egl=$(lib libEGL.so.1)
-          test -n "$mpv" && test -n "$egl"
+          sudo apt-get install -y -qq libegl1 patchelf
+          mpv=linux/build/mpv/lib/libmpv.so.2
+          egl=$(ldconfig -p | awk '$1 == "libEGL.so.1" { print $NF; exit }')
+          test -n "$egl"
           missing=0
           for symbol in $(grep -o 'b"[a-zA-Z_]*\\0"' src/player/mpv_linux.rs | sed 's/^b"//; s/\\0"$//' | sort -u); do
             case "$symbol" in egl*) file=$egl ;; *) file=$mpv ;; esac
@@ -90,11 +106,33 @@ jobs:
               echo "::error::$symbol is not in $file"; missing=1
             fi
           done
+          allowed='^(libc|libm|libdl|libpthread|librt|libstdc\+\+|libgcc_s|libz|libssl|libcrypto|libfreetype|libharfbuzz|libfribidi|libfontconfig|libasound|libpulse|libEGL|libGL|libdrm)\.so'
+          for library in linux/build/mpv/lib/*.so.2; do
+            for needed in $(patchelf --print-needed "$library"); do
+              if [[ "$needed" =~ $allowed || "$needed" == ld-linux* || -e "linux/build/mpv/lib/$needed" ]]; then
+                echo "$(basename "$library") links $needed"
+              else
+                echo "::error::$(basename "$library") links $needed"; missing=1
+              fi
+            done
+          done
           exit $missing
 
       - name: Build the app
         shell: bash
         run: nsh package --target ${{ matrix.os }} -o out
+
+      # libmpv (and libva) beside the app, and the .tar.gz nsh wrote made again with it.
+      - name: Put libmpv into the app (Linux)
+        if: matrix.os == 'linux'
+        run: |
+          set -euo pipefail
+          app=$(find out -mindepth 1 -maxdepth 1 -type d | head -1)
+          mkdir -p "$app/lib"
+          cp linux/build/mpv/lib/*.so.2 "$app/lib/"
+          archive=$(ls out/*.tar.gz)
+          tar -C out -czf "$archive" "$(basename "$app")"
+          tar -tzf "$archive" | grep lib/libmpv.so.2
 
       - name: Put the mpv framework into the app (macOS)
         if: matrix.os == 'macos'

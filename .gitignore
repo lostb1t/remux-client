@@ -14,3 +14,6 @@ target/
 
 # The mpv framework of the macOS player, built by scripts/build-macos-framework.sh.
 /macos/build/
+
+# The libmpv of the Linux player, built by scripts/build-linux-mpv.sh.
+/linux/build/
