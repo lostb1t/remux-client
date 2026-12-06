@@ -99,9 +99,20 @@ pub mod motion {
     pub const FOCUS_SCALE: f32 = 1.12;
 }
 
-/// A TV: seen from a distance, driven with a remote, often with a weak chip.
+/// A TV: seen from a distance, driven with a remote, often with a weak chip. Steam's Game Mode
+/// (a Steam Deck, Steam on a TV) is one too: driven with a controller, whose buttons Steam turns
+/// into the arrows, Enter and Escape a remote gives.
 pub fn is_tv() -> bool {
-    idiom() == Idiom::Tv
+    idiom() == Idiom::Tv || game_mode()
+}
+
+/// Steam's Game Mode: gamescope's session, which sets `XDG_CURRENT_DESKTOP` (its Desktop Mode is
+/// Plasma's).
+pub fn game_mode() -> bool {
+    static GAME_MODE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *GAME_MODE.get_or_init(|| {
+        cfg!(target_os = "linux") && std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktop| desktop.eq_ignore_ascii_case("gamescope"))
+    })
 }
 
 /// A wide screen (Tailwind's `lg`, 1024 points), or a TV (960 points across at its density, as

@@ -6,7 +6,7 @@
 //!
 //! The speed is measured with the bitrate test that Jellyfin and Remux both have
 //! (`/Playback/BitrateTest?size=`): at the sign-in, and when something is played and the last
-//! measurement is old (NSH does not tell an app that it came back to the front, as Remux's WebView
+//! measurement is old (NSH does not tell an app that it came back to the front, as the old web app
 //! did). Only on a Remux server: for another one the test would only cost data.
 
 use std::cell::Cell;

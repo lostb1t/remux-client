@@ -122,6 +122,18 @@ jobs:
         shell: bash
         run: nsh package --target ${{ matrix.os }} -o out
 
+      # The Linux app needs no WebKitGTK (not every system has it: SteamOS): NSH leaves it out
+      # unless a `.rs` file of the app spells `WebView` or `web_view` (NSH #2377), a comment too.
+      - name: Check the app needs no WebKitGTK (Linux)
+        if: matrix.os == 'linux'
+        run: |
+          app=$(find out -mindepth 1 -maxdepth 1 -type d | head -1)
+          if ldd "$app/Remux" | grep -i -E "webkit|javascriptcore"; then
+            echo "::error::the app links WebKitGTK: a .rs file spells WebView or web_view"
+            grep -rln -e WebView -e web_view --include='*.rs' src || true
+            exit 1
+          fi
+
       # libmpv (and libva) beside the app, and the .tar.gz nsh wrote made again with it.
       - name: Put libmpv into the app (Linux)
         if: matrix.os == 'linux'

@@ -88,6 +88,7 @@ struct EventEndFile {
 
 /// libmpv's functions, and EGL's way to OpenGL's (GTK 4 draws with EGL).
 struct Api {
+    _va: Vec<libloading::Library>,
     _mpv: libloading::Library,
     _egl: libloading::Library,
     create: unsafe extern "C" fn() -> *mut c_void,
@@ -116,12 +117,22 @@ unsafe impl Sync for Api {}
 fn api() -> Option<&'static Api> {
     static API: std::sync::OnceLock<Option<Api>> = std::sync::OnceLock::new();
     API.get_or_init(|| {
+        let lib = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join("lib")));
+        // VA-API's libva, before libmpv, which then takes it: the system's, which goes with the
+        // system's drivers (a libva older than a driver does not load it), else the app's own.
+        let va = ["libva.so.2", "libva-drm.so.2"]
+            .iter()
+            .filter_map(|name| {
+                let own = lib.as_ref().map(|lib| lib.join(name));
+                // SAFETY: loading libva runs its initialisers only.
+                unsafe { libloading::Library::new(name) }
+                    .ok()
+                    .or_else(|| own.and_then(|own| unsafe { libloading::Library::new(own) }.ok()))
+            })
+            .collect::<Vec<_>>();
         // The app's own libmpv (scripts/build-linux-mpv.sh), else the system's (`cargo run`, a
         // package of a distribution that leaves it out).
-        let bundled = std::env::current_exe()
-            .ok()
-            .and_then(|exe| Some(exe.parent()?.join("lib/libmpv.so.2")))
-            .filter(|path| path.exists());
+        let bundled = lib.as_ref().map(|lib| lib.join("libmpv.so.2")).filter(|path| path.exists());
         let names = bundled.into_iter().map(std::ffi::OsString::from).chain(["libmpv.so.2".into(), "libmpv.so".into()]);
         // SAFETY: loading libmpv and the system's libEGL runs their initialisers only.
         let mpv = names.into_iter().find_map(|name| match unsafe { libloading::Library::new(&name) } {
@@ -169,6 +180,7 @@ fn api() -> Option<&'static Api> {
             render_free: function!(mpv, b"mpv_render_context_free\0"),
             egl_get_proc_address: function!(egl, b"eglGetProcAddress\0"),
             egl_get_current_display: function!(egl, b"eglGetCurrentDisplay\0"),
+            _va: va,
             _mpv: mpv,
             _egl: egl,
         })
@@ -444,6 +456,12 @@ pub fn register(components: &Components) {
     components.register(NAME, Rc::new(|context: ComponentContext| -> Box<dyn NativeComponent> { Box::new(Mpv::new(context)) }));
 }
 
+/// Steam's Game Mode (a Steam Deck's, Steam on a TV): gamescope shows one app at a time, at the
+/// size its window asks for, and a window smaller than the screen sits in its middle.
+fn in_gamescope() -> bool {
+    crate::ui::tokens::game_mode()
+}
+
 struct Mpv {
     area: gtk::GLArea,
     player: Option<Rc<Player>>,
@@ -654,6 +672,10 @@ impl Drop for Mpv {
 /// video is in, or else the app's first. The keys come on NSH's engine thread, and GTK is the main
 /// thread's: it is done there.
 pub fn toggle_fullscreen() {
+    // In Game Mode the window is the screen, and stays so.
+    if in_gamescope() {
+        return;
+    }
     glib::MainContext::default().invoke(|| {
         let windows = gtk::Window::list_toplevels();
         let window = windows

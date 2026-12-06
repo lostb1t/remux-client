@@ -66,9 +66,12 @@ installs over the old app.
 
 - **iOS**: a video player (Remux's `RemuxMpv` framework as a native component) and music (AVPlayer);
   until then the iOS build plays nothing.
-- **Desktop**: Windows's video player (mpv, as on macOS and Linux); music on all three; Linux on
-  x86_64 is built but only tested on arm64; Linux's hardware decoding (VA-API through the GPU GTK
-  draws with, NVDEC) is built in but not yet tried on a machine with a GPU.
+- **Desktop**: Windows's video player (mpv, as on macOS and Linux); music on all three. Linux's
+  hardware decoding (VA-API through the GPU GTK draws with, NVDEC) decodes on a Steam Deck's GPU
+  outside the app; in the app it is not yet seen in a log (the log file has warnings only).
+- **Steam Deck**: Game Mode is the TV app (`src/game_mode.rs`: full screen, the arrows move the
+  focus, Steam's virtual gamepad as the remote's keys); not yet tried: the music bar, the player's
+  controls with the pad, a pad other than Steam's virtual one.
 - **Web**: music (Remux's `music/web.rs`, an `<audio>` with the Media Session API).
 - **TV**: the music bar cannot be reached with the remote yet; the hero's crossfade.
 - **Player**:

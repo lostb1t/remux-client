@@ -17,6 +17,8 @@ mod log_text;
 mod media;
 mod music;
 mod nav;
+#[cfg(target_os = "linux")]
+mod game_mode;
 mod glide;
 mod sdks;
 mod server;
@@ -65,6 +67,7 @@ fn components(components: &nsh_platform_macos::Components) {
 #[native_components(linux)]
 fn components(components: &nsh_platform_linux::Components) {
     player::mpv_linux::register(components);
+    game_mode::start();
 }
 
 /// The app's root: signs in, then shows the shell.
