@@ -281,11 +281,19 @@ impl Player {
                 ("osc", "no"),
                 ("input-default-bindings", "no"),
                 ("sub-auto", "no"),
-                ("sub-scale-with-window", "no"),
+                // Text subtitles sized by the window, not by the picture: a wide film's (black
+                // above and below) would have them smaller.
+                ("sub-scale-with-window", "yes"),
                 ("sub-use-margins", "no"),
                 ("tone-mapping", "auto"),
             ] {
                 (api.set_option_string)(mpv, c(name).as_ptr(), c(value).as_ptr());
+            }
+            // As large as an Android TV's (32 points of its 540 high, which ExoPlayer's show at):
+            // mpv's size is of a window 720 high. Its own (38) is for a desktop's window. (Game
+            // Mode is Linux's TV; `is_tv` is the engine thread's, this GTK's.)
+            if crate::ui::tokens::game_mode() {
+                (api.set_option_string)(mpv, c"sub-font-size".as_ptr(), c"43".as_ptr());
             }
             if (api.initialize)(mpv) < 0 {
                 (api.terminate_destroy)(mpv);
