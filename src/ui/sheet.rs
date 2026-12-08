@@ -389,7 +389,7 @@ fn header(title: Title, back: Option<Back>, open: Signal<bool>, close: ElementRe
             let go = back.go.clone();
             when(move || shown(), move || {
                 let go = go.clone();
-                round_button(Phosphor::CaretLeft, "Back", move || go()).absolute().left(px(16.0))
+                round_button(Phosphor::CaretLeft, "Back", move || go()).test_id("sheet-back").absolute().left(px(16.0))
             })
         }))
         .child(text(move || title()).number_of_lines(1).text_size(px(17.0)).font_weight(FontWeight::SEMIBOLD).text_color(theme().foreground))

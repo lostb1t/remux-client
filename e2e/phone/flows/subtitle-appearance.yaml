@@ -25,7 +25,8 @@ appId: com.github.remux
 - scrollUntilVisible:
     element: Reset to default
 - tapOn: Reset to default
-- tapOn: Back to Audio & subtitles
+- tapOn:
+    id: sheet-back
 - tapOn: Subtitle appearance
 - extendedWaitUntil:
     visible: "Size: Normal"
@@ -36,7 +37,8 @@ appId: com.github.remux
     timeout: 10000
 - assertVisible: This is how subtitles look.
 - tapOn: Large
-- tapOn: Back to Subtitle appearance
+- tapOn:
+    id: sheet-back
 - extendedWaitUntil:
     visible: "Size: Large"
     timeout: 10000

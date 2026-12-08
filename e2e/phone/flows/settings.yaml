@@ -13,10 +13,13 @@ appId: com.github.remux
     timeout: 10000
 - assertVisible: Log out
 - tapOn: Library order
+# The way back is the header's button on a phone (a TV's is a row: "Back to Settings").
 - extendedWaitUntil:
-    visible: Back to Settings
+    visible:
+      id: sheet-back
     timeout: 10000
-- tapOn: Back to Settings
+- tapOn:
+    id: sheet-back
 - extendedWaitUntil:
     visible: Log out
     timeout: 5000
