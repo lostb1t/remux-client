@@ -80,12 +80,14 @@ impl ResolvedStream {
         self.kind == StreamKind::Hls || self.container.as_ref().is_some_and(|c| c.is_hls_input())
     }
 
-    /// As [`Self::is_playlist`], for a browser: a live channel played as it is whose container the
-    /// server does not know is taken as a playlist too, which a `<video>` of Chrome can't play
-    /// and Shaka can (a stream of MPEG-TS plays in neither).
+    /// As [`Self::is_playlist`], for a browser: a live channel played as it is is taken as a
+    /// playlist too, which a `<video>` of Chrome can't play and Shaka can (a stream of MPEG-TS
+    /// plays in neither). The container the server names does not say otherwise: where it finds
+    /// no stream for the channel it answers with a placeholder `mp4`, while the stream itself,
+    /// when asked for, is the channel's playlist.
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub fn is_playlist_for_browser(&self, live: bool) -> bool {
-        self.is_playlist() || (live && self.kind == StreamKind::Direct && !self.container.as_ref().is_some_and(|c| c.is_known()))
+        self.is_playlist() || (live && self.kind == StreamKind::Direct && !matches!(self.container, Some(sdks::VideoContainer::Ts)))
     }
 }
 
