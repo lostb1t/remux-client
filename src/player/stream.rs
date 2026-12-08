@@ -340,3 +340,42 @@ pub async fn resolve(
         container: media_source.container.clone(),
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn stream(kind: StreamKind, container: Option<sdks::VideoContainer>) -> ResolvedStream {
+        ResolvedStream {
+            item_id: Uuid::nil(),
+            source_id: Uuid::nil(),
+            url: String::new(),
+            kind,
+            method: PlayMethod::DirectPlay,
+            play_session_id: None,
+            duration_ms: 0.0,
+            audio_tracks: vec![],
+            subtitle_tracks: vec![],
+            segments: vec![],
+            audio: None,
+            subtitle: None,
+            dolby_vision: false,
+            container,
+        }
+    }
+
+    #[test]
+    fn a_live_channel_is_a_playlist_to_a_browser_whatever_container_it_is_named_but_ts() {
+        use sdks::VideoContainer::*;
+        // A channel the server names mp4 (its placeholder) whose address is a playlist.
+        assert!(stream(StreamKind::Direct, Some(Mp4)).is_playlist_for_browser(true));
+        assert!(stream(StreamKind::Direct, Some(Mkv)).is_playlist_for_browser(true));
+        assert!(stream(StreamKind::Direct, None).is_playlist_for_browser(true));
+        // MPEG-TS plays in neither, so it is not handed to Shaka.
+        assert!(!stream(StreamKind::Direct, Some(Ts)).is_playlist_for_browser(true));
+        // A film is what its container says.
+        assert!(!stream(StreamKind::Direct, Some(Mp4)).is_playlist_for_browser(false));
+        // A stream the server makes is a playlist anyway.
+        assert!(stream(StreamKind::Hls, Some(Mp4)).is_playlist_for_browser(false));
+    }
+}
