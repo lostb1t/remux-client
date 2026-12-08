@@ -1,6 +1,8 @@
 # Watching a channel of the guide with the remote: down to a channel (its name is "Watch
 # <channel>"), OK plays it, and Back closes the player with the focus on that channel again.
 # (The test server has no programmes: the sheet of one on now, with its Watch, is not covered.)
+# The player, or its screen of why it could not play: the flow is about the remote, not the
+# channel's source, which the server now and then can't open (its PlaybackInfo: HTTP 500).
 appId: com.github.remux
 ---
 - launchApp:
@@ -47,12 +49,12 @@ appId: com.github.remux
 - pressKey: Remote Dpad Center
 - extendedWaitUntil:
     visible:
-      id: player
+      id: "player(-failure)?"
     timeout: 30000
 - pressKey: Back
 - extendedWaitUntil:
     notVisible:
-      id: player
+      id: "player(-failure)?"
     timeout: 10000
 # The channel has the focus again.
 - extendedWaitUntil:

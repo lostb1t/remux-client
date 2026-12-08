@@ -213,6 +213,7 @@ fn player(request: Request) -> impl IntoElement {
 /// where there is a way to choose one (Remux), and a way out.
 fn failure(message: impl IntoReactive<SharedString>, retry: Request, other_version: Option<Rc<dyn Fn()>>) -> impl IntoElement {
     view()
+        .test_id("player-failure")
         .absolute()
         .inset_0()
         .items_center()
