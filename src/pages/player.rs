@@ -417,7 +417,7 @@ fn playback(
     // Progress every ten seconds while it plays; stopped when the player goes.
     {
         let report = report.clone();
-        set_interval(Duration::from_secs(10), move || {
+        poll_while_live(Duration::from_secs(10), move || {
             if !paused.get_untracked() {
                 report(Stage::Progress);
             }
@@ -682,12 +682,11 @@ fn playback(
         let closing: Rc<std::cell::RefCell<Option<Rc<crate::player::web::WebVideo>>>> = Rc::default();
         let closing_at_end = closing.clone();
         let polled = closing.clone();
-        // The player restarts (a live channel is started again) while these are pending: they
-        // run no more once its owner is gone, as its signals are gone with it.
+        // Not for a player that went before the page had its view (it started again at once):
+        // its `<video>` would play on unseen.
         let owner = Owner::current();
-        let attach_owner = owner.clone();
         set_timeout(Duration::from_millis(50), move || {
-            if !attach_owner.is_live() {
+            if !owner.is_live() {
                 return;
             }
             let Some(video) = crate::player::web::WebVideo::attach() else {
@@ -700,10 +699,8 @@ fn playback(
             *closing.borrow_mut() = Some(video.clone());
             web_video.with(|slot| *slot = Some(video));
         });
-        set_interval(Duration::from_millis(250), move || {
-            if !owner.is_live() {
-                return;
-            }
+        // The `<video>` from the slot the cleanup empties, not from the player's state.
+        poll_while_live(Duration::from_millis(250), move || {
             let Some(video) = polled.borrow().clone() else { return };
             let now = video.snapshot();
             // The browser wants a press to start (an iPhone): it waits paused, with its controls.
@@ -765,7 +762,7 @@ fn playback(
         engine.load(resolved.url.clone(), resolved.is_playlist(), start_ms, subtitles, subtitle.get_untracked());
         let poll = engine.clone();
         let on_state = on_state.clone();
-        set_interval(Duration::from_millis(500), move || {
+        poll_while_live(Duration::from_millis(500), move || {
             let now = poll.snapshot();
             let ready = now.playing || (now.duration_ms > 0.0 && !now.ended);
             on_state(&json!({
@@ -1243,6 +1240,25 @@ fn subtitle_adjustments(delay: Signal<f64>, can_sync: impl Fn() -> bool + Clone 
             false => ui::menu_note("This subtitle is in the file itself: its sync can't be changed here.").into_element(),
         })
         .child(when(move || delay.get() != 0.0, move || ui::menu_group(vec![ui::menu_row(Some(Phosphor::ArrowCounterClockwise), "Reset sync", false, move || delay.set(0.0))])))
+}
+
+/// Runs `f` every `period` while the player that calls it lives, and then ends. Not `set_interval`:
+/// the player starts again from within `f` (`on_state` → `start`: a live channel that stopped,
+/// a file the player could not play asked for transcoded), and its owner's cleanup can't cancel
+/// the task that runs at that moment. That one went on, on a player that was gone: reading its
+/// state the next time stopped the app (the web: its spinner stayed). This one looks first, and
+/// ends, with what it holds.
+fn poll_while_live(period: Duration, f: impl Fn() + 'static) {
+    let owner = Owner::current();
+    spawn(async move {
+        loop {
+            timer(period).await;
+            if !owner.is_live() {
+                break;
+            }
+            owner.run(&f);
+        }
+    });
 }
 
 /// The seek bar, with the time gone and the time left. On a TV a stop of its own (`me`), where the

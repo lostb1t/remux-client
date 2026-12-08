@@ -2,11 +2,8 @@
 # a size picked on a page of its own (the row then says it), and the reset.
 appId: com.github.remux
 ---
-# From a clean app (the debug build signs itself in): the look as it is by default, whatever a
-# run before this one left.
 - launchApp:
     stopApp: true
-    clearState: true
 - extendedWaitUntil:
     visible: Play|Resume
     timeout: 30000
@@ -22,6 +19,16 @@ appId: com.github.remux
 - tapOn: Subtitle appearance
 - extendedWaitUntil:
     visible: This is how subtitles look.
+    timeout: 10000
+# The default look first, whatever a run before this one left (not the app's data cleared: that
+# signs it out, for the flows after this one too), then the page again from its top.
+- scrollUntilVisible:
+    element: Reset to default
+- tapOn: Reset to default
+- tapOn: Back to Audio & subtitles
+- tapOn: Subtitle appearance
+- extendedWaitUntil:
+    visible: "Size: Normal"
     timeout: 10000
 - tapOn: "Size: Normal"
 - extendedWaitUntil:

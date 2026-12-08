@@ -2,11 +2,8 @@
 # with its sample, a size picked on a page of its own (the row then says it), and the reset.
 appId: com.github.remux
 ---
-# From a clean app (the debug build signs itself in): the look as it is by default, whatever a
-# run before this one left.
 - launchApp:
     stopApp: true
-    clearState: true
 - runFlow:
     file: ../../lib/open-page.yaml
     env:
@@ -22,7 +19,20 @@ appId: com.github.remux
 - extendedWaitUntil:
     visible: This is how subtitles look.
     timeout: 10000
-- assertVisible: "Size: Normal"
+# The default look first, whatever a run before this one left (not the app's data cleared: that
+# signs it out, for the flows after this one too), then the page again from its top.
+- runFlow:
+    file: ../../lib/remote-press.yaml
+    env:
+      TEXT: Reset to default
+- pressKey: Back
+- runFlow:
+    file: ../../lib/remote-press.yaml
+    env:
+      TEXT: Subtitle appearance
+- extendedWaitUntil:
+    visible: "Size: Normal"
+    timeout: 10000
 - runFlow:
     file: ../../lib/remote-press.yaml
     env:
