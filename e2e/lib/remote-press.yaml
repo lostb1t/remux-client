@@ -1,0 +1,27 @@
+# Moves the remote's focus down to the row named TEXT (a regular expression, as Maestro's text is)
+# and presses OK; the page scrolls along, so TEXT need not be in sight at first. Used by the flows:
+#
+#   - runFlow:
+#       file: ../../lib/remote-press.yaml
+#       env:
+#         TEXT: "Size: .*"
+appId: com.github.remux
+---
+- waitForAnimationToEnd:
+    timeout: 2000
+- repeat:
+    times: 12
+    commands:
+      - runFlow:
+          when:
+            notVisible:
+              text: ${TEXT}
+              focused: true
+          commands:
+            - pressKey: Remote Dpad Down
+            - waitForAnimationToEnd:
+                timeout: 500
+- assertVisible:
+    text: ${TEXT}
+    focused: true
+- pressKey: Remote Dpad Center

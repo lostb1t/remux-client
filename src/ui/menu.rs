@@ -88,6 +88,34 @@ pub fn switch_row(label: impl Into<SharedString>, on: impl Fn() -> bool + 'stati
         .into_element()
 }
 
+/// A row with a value and − / + to change it, each a button of its own (a remote goes from one to
+/// the other with left and right). One that can't go further is dimmed and does nothing.
+pub fn stepper_row(
+    label: impl Into<SharedString>,
+    value: impl IntoReactive<SharedString>,
+    can_less: impl Fn() -> bool + Copy + 'static,
+    can_more: impl Fn() -> bool + Copy + 'static,
+    less: impl Fn() + 'static,
+    more: impl Fn() + 'static,
+) -> AnyElement {
+    let label: SharedString = label.into();
+    let size = if super::tokens::is_tv() { super::Size::Large } else { super::Size::Regular };
+    view()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .pl_4()
+        .pr_2()
+        .py_2()
+        .min_h(px(56.0))
+        .text_color(theme().foreground)
+        .child(text(label.clone()).flex_1().min_w(px(0.0)).number_of_lines(1).text_size(px(ROW_TEXT)))
+        .child(text(value).text_size(px(ROW_TEXT)).font_weight(FontWeight::SEMIBOLD).px_2())
+        .child(super::icon_button(size, Phosphor::Minus, format!("Less {label}"), move || if can_less() { less() }).opacity(move || if can_less() { 1.0 } else { 0.4 }).focus_visible(focused))
+        .child(super::icon_button(size, Phosphor::Plus, format!("More {label}"), move || if can_more() { more() }).opacity(move || if can_more() { 1.0 } else { 0.4 }).focus_visible(focused))
+        .into_element()
+}
+
 /// A row with a remote's focus: white with dark text on a TV, as in Remux (a darker grey is
 /// hard to see from a couch); a lighter grey elsewhere.
 fn focused(s: nsh_core::element::StyleRefinement) -> nsh_core::element::StyleRefinement {

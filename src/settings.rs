@@ -18,6 +18,136 @@ pub struct Settings {
     /// Android: not to send Dolby audio to the output as it is (passthrough), but to decode it,
     /// so the volume works.
     pub passthrough_off: bool,
+    /// How the subtitles look.
+    pub subtitles: SubtitleStyle,
+}
+
+/// How text subtitles look, in every player: the app draws them on Android and the web, mpv
+/// on a Mac and Linux (`player/subtitle_style.rs`). The default is the look they always had.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Default)]
+#[serde(default)]
+pub struct SubtitleStyle {
+    pub size: SubtitleSize,
+    pub color: SubtitleColor,
+    pub edge: SubtitleEdge,
+    pub height: SubtitleHeight,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SubtitleSize {
+    Small,
+    #[default]
+    Normal,
+    Large,
+    ExtraLarge,
+}
+
+impl SubtitleSize {
+    pub const ALL: [Self; 4] = [Self::Small, Self::Normal, Self::Large, Self::ExtraLarge];
+
+    /// How much larger than normal.
+    pub fn scale(self) -> f32 {
+        match self {
+            Self::Small => 0.75,
+            Self::Normal => 1.0,
+            Self::Large => 1.3,
+            Self::ExtraLarge => 1.6,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Small => "Small",
+            Self::Normal => "Normal",
+            Self::Large => "Large",
+            Self::ExtraLarge => "Extra large",
+        }
+    }
+
+    /// One step smaller or larger, if there is one.
+    pub fn step(self, by: i32) -> Option<Self> {
+        let at = Self::ALL.iter().position(|size| *size == self)? as i32 + by;
+        usize::try_from(at).ok().and_then(|at| Self::ALL.get(at).copied())
+    }
+}
+
+/// The colour of the letters: the user's choice, so data rather than the theme's.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SubtitleColor {
+    #[default]
+    White,
+    Yellow,
+    Cyan,
+    Green,
+}
+
+impl SubtitleColor {
+    pub const ALL: [Self; 4] = [Self::White, Self::Yellow, Self::Cyan, Self::Green];
+
+    /// As `0xRRGGBB`.
+    pub fn rgb(self) -> u32 {
+        match self {
+            Self::White => 0xFFFFFF,
+            Self::Yellow => 0xFFEB3B,
+            Self::Cyan => 0x4DD0E1,
+            Self::Green => 0x7CE38B,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::White => "White",
+            Self::Yellow => "Yellow",
+            Self::Cyan => "Cyan",
+            Self::Green => "Green",
+        }
+    }
+}
+
+/// What sets the letters off from the picture.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SubtitleEdge {
+    /// A black edge around every letter.
+    #[default]
+    Outline,
+    /// A soft shadow below.
+    Shadow,
+    /// A dark box behind the text, at this opacity (percent).
+    Box(u8),
+}
+
+impl SubtitleEdge {
+    pub const ALL: [Self; 5] = [Self::Outline, Self::Shadow, Self::Box(50), Self::Box(75), Self::Box(100)];
+
+    pub fn name(self) -> String {
+        match self {
+            Self::Outline => "Outline".to_owned(),
+            Self::Shadow => "Shadow".to_owned(),
+            Self::Box(100) => "Solid box".to_owned(),
+            Self::Box(opacity) => format!("Box, {opacity}%"),
+        }
+    }
+}
+
+/// How high above the bottom of the picture.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SubtitleHeight {
+    Low,
+    #[default]
+    Normal,
+    High,
+}
+
+impl SubtitleHeight {
+    pub const ALL: [Self; 3] = [Self::Low, Self::Normal, Self::High];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Low => "Low",
+            Self::Normal => "Normal",
+            Self::High => "High",
+        }
+    }
 }
 
 /// What is kept in the signal: whether it was read from storage yet.

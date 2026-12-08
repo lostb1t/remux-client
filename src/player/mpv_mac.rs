@@ -38,6 +38,9 @@ struct Bridge {
     audio: unsafe extern "C" fn(i64),
     keep_awake: unsafe extern "C" fn(bool),
     snapshot: unsafe extern "C" fn(*mut c_char, i32) -> i32,
+    /// A property by name, as text (a framework from before it has none: the subtitles keep
+    /// mpv's look).
+    property: Option<unsafe extern "C" fn(*const c_char, *const c_char)>,
 }
 
 // SAFETY: the functions are plain C functions of a library that stays loaded; the framework
@@ -103,6 +106,8 @@ fn bridge() -> Option<&'static Bridge> {
                     audio: function!(b"remux_mpv_audio\0"),
                     keep_awake: function!(b"remux_mpv_keep_awake\0"),
                     snapshot: function!(b"remux_mpv_snapshot\0"),
+                    // SAFETY: as `function!`'s.
+                    property: unsafe { library.get(b"remux_mpv_property\0") }.ok().map(|symbol| *symbol),
                     _library: library,
                 };
                 log::info!("mpv framework: {}", path.display());
@@ -225,6 +230,22 @@ impl NativeComponent for Mpv {
             }
             "paused" => unsafe { (bridge.pause)(value.and_then(JsonValue::as_bool).unwrap_or(false)) },
             "subtitle" => unsafe { (bridge.subtitle)(value.and_then(JsonValue::as_i64).unwrap_or(-1)) },
+            // The subtitles' sync, seconds (later when positive).
+            "subtitleDelay" => {
+                let Some(property) = bridge.property else { return };
+                let (name, value) = (c_string("sub-delay"), c_string(&value.and_then(JsonValue::as_f64).unwrap_or(0.0).to_string()));
+                unsafe { property(name.as_ptr(), value.as_ptr()) };
+            }
+            // The subtitles' look: mpv's options, as name and value (`player/subtitle_style.rs`).
+            "subtitleStyle" => {
+                let Some(property) = bridge.property else { return };
+                for pair in value.and_then(JsonValue::as_array).into_iter().flatten() {
+                    if let (Some(name), Some(value)) = (pair.get(0).and_then(JsonValue::as_str), pair.get(1).and_then(JsonValue::as_str)) {
+                        let (name, value) = (c_string(name), c_string(value));
+                        unsafe { property(name.as_ptr(), value.as_ptr()) };
+                    }
+                }
+            }
             "audio" => unsafe { (bridge.audio)(value.and_then(JsonValue::as_i64).unwrap_or(-1)) },
             "volume" | "muted" => {
                 match name {

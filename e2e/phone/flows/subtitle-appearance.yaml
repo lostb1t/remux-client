@@ -1,0 +1,42 @@
+# The subtitles' look on a phone: Settings, Audio & subtitles, Subtitle appearance with its sample,
+# a size picked on a page of its own (the row then says it), and the reset.
+appId: com.github.remux
+---
+# From a clean app (the debug build signs itself in): the look as it is by default, whatever a
+# run before this one left.
+- launchApp:
+    stopApp: true
+    clearState: true
+- extendedWaitUntil:
+    visible: Play|Resume
+    timeout: 30000
+- tapOn:
+    id: tab-settings
+- extendedWaitUntil:
+    visible: Audio & subtitles
+    timeout: 10000
+- tapOn: Audio & subtitles
+- extendedWaitUntil:
+    visible: Subtitle appearance
+    timeout: 10000
+- tapOn: Subtitle appearance
+- extendedWaitUntil:
+    visible: This is how subtitles look.
+    timeout: 10000
+- tapOn: "Size: Normal"
+- extendedWaitUntil:
+    visible: Extra large
+    timeout: 10000
+- assertVisible: This is how subtitles look.
+- tapOn: Large
+- tapOn: Back to Subtitle appearance
+- extendedWaitUntil:
+    visible: "Size: Large"
+    timeout: 10000
+# Back to how it was.
+- scrollUntilVisible:
+    element: Reset to default
+- tapOn: Reset to default
+- extendedWaitUntil:
+    visible: "Size: Normal"
+    timeout: 10000

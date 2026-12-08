@@ -1,6 +1,7 @@
 //! Playback: what the server says to play (Remux's `player/`), for the player page.
 
 pub mod api;
+pub mod cues;
 pub mod engine;
 #[cfg(target_os = "android")]
 pub mod exo;
@@ -14,3 +15,4 @@ pub mod shaka;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
 pub mod stream;
+pub mod subtitle_style;

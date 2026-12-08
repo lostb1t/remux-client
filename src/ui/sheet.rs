@@ -106,7 +106,7 @@ fn simple<E: IntoElement>(size: Size, open: Signal<bool>, title: SharedString, f
 /// button, a swipe from the left edge) slides it away. `title` and `page` make a page's title and
 /// what is on it. Always the same size, as the pages change. A TV shows only the page at the end
 /// of the path, with no header back button: the page itself has its way back, which a remote
-/// reaches in its rows.
+/// reaches in its rows, and the remote's Back goes there too.
 pub fn sheet_pages<P: Clone + PartialEq + std::hash::Hash + Eq + 'static>(
     open: Signal<bool>,
     path: Signal<Vec<P>>,
@@ -125,7 +125,17 @@ pub fn sheet_pages<P: Clone + PartialEq + std::hash::Hash + Eq + 'static>(
             let page = page.clone();
             scrolling(false, move || path.with(|path| path.last().map(|last| page(last))).unwrap_or_else(|| view().into_element())).into_element()
         });
-        return sized(Size::Fit, open, label.into(), header_title, None, None, body);
+        // The remote's Back goes a page back, as the "Back to" row does; on the first page it
+        // closes the sheet.
+        let back = Back {
+            shown: Rc::new(move || path.with(|path| path.len() > 1)),
+            go: Rc::new(move || {
+                path.update(|path| {
+                    path.pop();
+                })
+            }),
+        };
+        return sized(Size::Fit, open, label.into(), header_title, Some(back), None, body);
     }
     // Where each page is, by its depth: the top one's, to slide it away.
     let offsets = stored(Vec::<AnimatedValue>::new());
@@ -373,7 +383,8 @@ fn header(title: Title, back: Option<Back>, open: Signal<bool>, close: ElementRe
         .justify_center()
         // Room for the buttons at either side: a long title stops before them.
         .px(px(64.0))
-        .child(back.map(|back| {
+        // Not on a TV: there the way back is the page's first row, which the remote reaches.
+        .child(back.filter(|_| !is_tv()).map(|back| {
             let shown = back.shown.clone();
             let go = back.go.clone();
             when(move || shown(), move || {

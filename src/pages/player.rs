@@ -287,6 +287,51 @@ fn playback(
     // stream).
     let subtitle_tracks: Vec<(i64, String, bool)> = resolved.subtitle_tracks.iter().map(|track| (track.index, track.label.clone(), track.burned)).collect();
     let subtitles_open = signal(false);
+    // The subtitles' sync (seconds, later when positive), for this playback only. mpv shifts its
+    // own; for the others (ExoPlayer, the web's `<video>`, which can't) the app reads the WebVTT
+    // itself and shows what is due at the film's moment less the delay.
+    let delay = signal(0.0f64);
+    let mpv_draws = cfg!(all(not(target_arch = "wasm32"), any(target_os = "macos", target_os = "linux")));
+    let subtitle_urls: Rc<Vec<(i64, String)>> =
+        Rc::new(resolved.subtitle_tracks.iter().filter(|track| !track.url.is_empty()).map(|track| (track.index, track.url.clone())).collect());
+    let read_cues = signal(None::<(i64, Rc<Vec<crate::player::cues::Cue>>)>);
+    // The text to show: the player's, or with a sync the app's own reading of the file.
+    let shown_cues = computed(move || {
+        let shift = delay.get();
+        if shift != 0.0 {
+            let list = read_cues.with(|read| read.as_ref().filter(|(at, _)| Some(*at) == subtitle.get()).map(|(_, list)| list.clone()));
+            if let Some(list) = list {
+                return crate::player::cues::text_at(&list, (position.get() - shift) * 1000.0);
+            }
+        }
+        cues.get()
+    });
+    let can_sync = {
+        let urls = subtitle_urls.clone();
+        move || mpv_draws || subtitle.get().is_some_and(|shown| urls.iter().any(|(index, _)| *index == shown))
+    };
+    effect({
+        let urls = subtitle_urls.clone();
+        move || {
+            let (shown, shifted) = (subtitle.get(), delay.get() != 0.0);
+            let Some(index) = shown.filter(|_| shifted && !mpv_draws) else { return };
+            if untracked(|| read_cues.with(|read| read.as_ref().is_some_and(|(at, _)| *at == index))) {
+                return;
+            }
+            let Some(url) = urls.iter().find(|(at, _)| *at == index).map(|(_, url)| url.clone()) else { return };
+            spawn(async move {
+                match fetch(url.as_str()).await {
+                    Ok(response) if response.ok() => {
+                        let cues = crate::player::cues::parse(&String::from_utf8_lossy(&response.body));
+                        read_cues.set(Some((index, Rc::new(cues))));
+                    }
+                    // The address without its query, which has the key to the server.
+                    Ok(response) => log::warn!("subtitle {} for its sync: HTTP {}", url.split('?').next().unwrap_or_default(), response.status()),
+                    Err(error) => log::warn!("subtitle {} for its sync: {error}", url.split('?').next().unwrap_or_default()),
+                }
+            });
+        }
+    });
     let audio_open = signal(false);
     let (audio_chosen, subtitle_chosen) = (element_ref(), element_ref());
     let options_open = signal(false);
@@ -643,6 +688,7 @@ fn playback(
             };
             video.load(url.clone(), hls, start_ms, &tracks, shown);
             let video = Rc::new(video);
+            video.on_cues(move |text| cues.set(text));
             *closing.borrow_mut() = Some(video.clone());
             web_video.with(|slot| *slot = Some(video));
         });
@@ -662,6 +708,7 @@ fn playback(
                 "ready": now.ready,
                 "buffering": !now.ready && !now.ended && !now.paused && now.error.is_none(),
                 "ended": now.ended,
+                "cues": now.cues,
                 "error": now.error.unwrap_or_default(),
             }));
         });
@@ -956,6 +1003,9 @@ fn playback(
                 // mpv's (a Mac): a phone and a TV have keys for the volume.
                 .prop("volume", move || json!(volume.get()))
                 .prop("muted", move || json!(muted.get()))
+                // mpv's (a Mac, Linux): the subtitles' look, as its options; ExoPlayer's the app draws.
+                .prop("subtitleDelay", move || json!(delay.get()))
+                .prop("subtitleStyle", move || json!(crate::player::subtitle_style::mpv_options(crate::settings::settings().subtitles)))
                 .on_native_event({
                     let on_state = on_state.clone();
                     move |event: &NativeEvent| {
@@ -966,27 +1016,19 @@ fn playback(
                 })
                 .into_element(),
         })
-        // The subtitle the player read, over the bottom of the picture.
+        // The subtitle the player read, over the bottom of the picture, in the settings' look.
         .child(when(
-            move || !cues.with(String::is_empty),
+            move || !shown_cues.with(String::is_empty),
             move || {
-                view().absolute().left_0().right_0().bottom(px(if controls.get() { 160.0 } else { 48.0 })).items_center().px_8().child(
-                    // White with a black edge around the letters, as Remux's subtitles were: NSH
-                    // has no stroke for text, so a shadow on every side (no offset, a little
-                    // blur) draws the edge.
-                    text(move || cues.get())
-                        .text_center()
-                        .text_size(px(if is_tv() { 32.0 } else { 20.0 }))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(crate::ui::tokens::subtitle())
-                        .text_shadow([nsh_core::TextShadow {
-                            color: nsh_core::Color::BLACK,
-                            offset_x: nsh_core::geometry::Points(0.0),
-                            offset_y: nsh_core::geometry::Points(0.0),
-                            radius: nsh_core::geometry::Points(if is_tv() { 4.0 } else { 3.0 }),
-                        }])
-                        .text_shadow_color(crate::ui::tokens::subtitle_edge()),
-                )
+                let style = || crate::settings::settings().subtitles;
+                view()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .bottom(move || px(if controls.get() { 160.0 } else { crate::components::subtitle_bottom(style()) }))
+                    .items_center()
+                    .px_8()
+                    .child(dynamic(move || crate::components::subtitle_text(move || shown_cues.get(), style())))
             },
         ))
         .child(when(move || buffering.get() && failed.get().is_none(), || view().absolute().inset_0().items_center().justify_center().child(ui::spinner())))
@@ -1141,9 +1183,55 @@ fn playback(
                 let on = subtitle.get() == Some(index);
                 rows.push(ui::menu_row_at(on.then_some(subtitle_chosen), on.then_some(Phosphor::Check), label, false, move || pick(Some(index), burned)));
             }
-            ui::menu_group(rows)
+            let tracks = ui::menu_group(rows).into_element();
+            if subtitle.get().is_none() {
+                return tracks;
+            }
+            view().gap_3().child(tracks).child(subtitle_adjustments(delay, can_sync.clone())).into_element()
         }))
         .child(options_sheet(options_open, rate, item.clone(), resolved.source_id, resume.clone()))
+}
+
+/// Under the subtitles to pick: their size (the setting, as Settings has it) and their sync (this
+/// playback's), each a step at a time.
+fn subtitle_adjustments(delay: Signal<f64>, can_sync: impl Fn() -> bool + Clone + 'static) -> impl IntoElement {
+    use crate::settings::{settings, update};
+    // Steps of a tenth of a second, up to ten seconds either way; rounded, so that steps back
+    // come to 0 exactly.
+    let step = move |by: f64| delay.update(|delay| *delay = ((*delay + by) * 10.0).round() / 10.0);
+    let sync_rows = can_sync().then(|| {
+        vec![
+            ui::stepper_row(
+                "Sync",
+                move || SharedString::from(match delay.get() {
+                    0.0 => "0.0 s".to_owned(),
+                    later => format!("{later:+.1} s"),
+                }),
+                move || delay.get() > -10.0,
+                move || delay.get() < 10.0,
+                move || step(-0.1),
+                move || step(0.1),
+            ),
+        ]
+    });
+    let size_row = ui::stepper_row(
+        "Size",
+        || SharedString::from(settings().subtitles.size.name()),
+        || settings().subtitles.size.step(-1).is_some(),
+        || settings().subtitles.size.step(1).is_some(),
+        || update(|settings| settings.subtitles.size = settings.subtitles.size.step(-1).unwrap_or(settings.subtitles.size)),
+        || update(|settings| settings.subtitles.size = settings.subtitles.size.step(1).unwrap_or(settings.subtitles.size)),
+    );
+    let mut rows = vec![size_row];
+    rows.extend(sync_rows.into_iter().flatten());
+    view()
+        .gap_2()
+        .child(ui::menu_group(rows))
+        .child(match can_sync() {
+            true => ui::menu_note("Sync: + shows the subtitles later, − earlier. Only for this film.").into_element(),
+            false => ui::menu_note("This subtitle is in the file itself: its sync can't be changed here.").into_element(),
+        })
+        .child(when(move || delay.get() != 0.0, move || ui::menu_group(vec![ui::menu_row(Some(Phosphor::ArrowCounterClockwise), "Reset sync", false, move || delay.set(0.0))])))
 }
 
 /// The seek bar, with the time gone and the time left. On a TV a stop of its own (`me`), where the

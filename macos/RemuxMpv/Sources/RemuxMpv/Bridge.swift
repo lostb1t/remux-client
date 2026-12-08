@@ -142,7 +142,9 @@ private final class Player {
                 ("osc", "no"),
                 ("input-default-bindings", "no"),
                 ("sub-auto", "no"),
-                ("sub-scale-with-window", "no"),
+                // Text subtitles sized by the window, as on Linux: a wide film's (black above and
+                // below) would have them smaller.
+                ("sub-scale-with-window", "yes"),
                 ("sub-use-margins", "no"),
             ]
             for (name, value) in options {
@@ -330,6 +332,15 @@ public func remuxMpvFullscreen() {
     DispatchQueue.main.async {
         (Player.shared.video?.window ?? NSApp.keyWindow ?? NSApp.mainWindow)?.toggleFullScreen(nil)
     }
+}
+
+/// A property of mpv by its name, as text: the subtitles' look (`src/player/subtitle_style.rs`).
+/// It may come before the first file, so mpv is started for it.
+@_cdecl("remux_mpv_property")
+public func remuxMpvProperty(_ name: UnsafePointer<CChar>?, _ value: UnsafePointer<CChar>?) {
+    let player = Player.shared
+    guard player.start() else { return }
+    player.setString(text(name), text(value))
 }
 
 @_cdecl("remux_mpv_rate")

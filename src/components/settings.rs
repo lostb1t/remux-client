@@ -8,6 +8,7 @@ use nsh_icon_phosphor::Phosphor;
 use crate::hooks::{self, server};
 use crate::media::Library;
 use crate::session;
+use crate::settings::{SubtitleColor, SubtitleEdge, SubtitleHeight, SubtitleSize, SubtitleStyle};
 use crate::ui::{self, FieldKind, Size, Variant};
 
 /// The pages of the sheet.
@@ -23,6 +24,11 @@ enum Page {
     Languages,
     SubtitleMode,
     SubtitleLanguage,
+    SubtitleLook,
+    SubtitleSize,
+    SubtitleColor,
+    SubtitleEdge,
+    SubtitleHeight,
     AudioLanguage,
     MetadataLanguage,
 }
@@ -39,6 +45,11 @@ impl Page {
             Page::Languages => "Audio & subtitles",
             Page::SubtitleMode => "Subtitles",
             Page::SubtitleLanguage => "Subtitle language",
+            Page::SubtitleLook => "Subtitle appearance",
+            Page::SubtitleSize => "Size",
+            Page::SubtitleColor => "Color",
+            Page::SubtitleEdge => "Edge",
+            Page::SubtitleHeight => "Height",
             Page::AudioLanguage => "Audio language",
             Page::MetadataLanguage => "Titles and descriptions",
         }
@@ -111,6 +122,11 @@ fn page_of(page: Page) -> AnyElement {
             Page::Languages => languages_page().into_element(),
             Page::SubtitleMode => subtitle_mode_page().into_element(),
             Page::SubtitleLanguage => language_page(Which::Subtitles).into_element(),
+            Page::SubtitleLook => subtitle_look_page().into_element(),
+            Page::SubtitleSize => look_choices(&SubtitleSize::ALL, |size| size.name().to_owned(), |style| style.size, |style, size| style.size = size),
+            Page::SubtitleColor => look_choices(&SubtitleColor::ALL, |color| color.name().to_owned(), |style| style.color, |style, color| style.color = color),
+            Page::SubtitleEdge => look_choices(&SubtitleEdge::ALL, SubtitleEdge::name, |style| style.edge, |style, edge| style.edge = edge),
+            Page::SubtitleHeight => look_choices(&SubtitleHeight::ALL, |height| height.name().to_owned(), |style| style.height, |style, height| style.height = height),
             Page::AudioLanguage => language_page(Which::Audio).into_element(),
             Page::MetadataLanguage => metadata_language_page().into_element(),
         })
@@ -497,6 +513,7 @@ fn languages_page() -> impl IntoElement {
             ])
             .into_element()
         }))
+        .child(ui::menu_group(vec![ui::menu_row(None, "Subtitle appearance", true, || go(Page::SubtitleLook))]))
         .child(ui::menu_group(vec![
             flag("Play the default audio track", |c| c.play_default_audio_track, |c, on| c.play_default_audio_track = on),
             flag("Remember my audio choice", |c| c.remember_audio_selections, |c, on| c.remember_audio_selections = on),
@@ -507,6 +524,73 @@ fn languages_page() -> impl IntoElement {
             crate::account::is_remux,
             move || ui::menu_group(vec![ui::menu_row(None, "Titles and descriptions", true, || go(Page::MetadataLanguage))]),
         ))
+}
+
+/// The subtitles' look: a sample over a picture, and what sets it, each on a page of its own (with
+/// the sample at the top too).
+fn subtitle_look_page() -> impl IntoElement {
+    view()
+        .gap_3()
+        .child(subtitle_preview())
+        .child(dynamic(|| {
+            let style = crate::settings::settings().subtitles;
+            ui::menu_group(vec![
+                ui::menu_row(None, format!("Size: {}", style.size.name()), true, || go(Page::SubtitleSize)),
+                ui::menu_row(None, format!("Color: {}", style.color.name()), true, || go(Page::SubtitleColor)),
+                ui::menu_row(None, format!("Edge: {}", style.edge.name()), true, || go(Page::SubtitleEdge)),
+                ui::menu_row(None, format!("Height: {}", style.height.name()), true, || go(Page::SubtitleHeight)),
+            ])
+            .into_element()
+        }))
+        .child(ui::menu_note("For subtitles that are text. Picture subtitles (such as Blu-ray's) keep their own look. Kept on this device."))
+        .child(ui::text_button(Variant::Secondary, Size::Regular, Phosphor::ArrowCounterClockwise, "Reset to default", || {
+            crate::settings::update(|settings| settings.subtitles = SubtitleStyle::default());
+        }))
+}
+
+/// One part of the subtitles' look to pick, under the sample.
+fn look_choices<T: Copy + PartialEq + 'static>(
+    all: &'static [T],
+    name: fn(T) -> String,
+    read: fn(&SubtitleStyle) -> T,
+    write: fn(&mut SubtitleStyle, T),
+) -> AnyElement {
+    view()
+        .gap_3()
+        .child(subtitle_preview())
+        .child(dynamic(move || {
+            let current = read(&crate::settings::settings().subtitles);
+            ui::menu_group(
+                all.iter()
+                    .map(|&choice| ui::menu_choice_checked(name(choice), None, choice == current, move || crate::settings::update(|settings| write(&mut settings.subtitles, choice))))
+                    .collect(),
+            )
+            .into_element()
+        }))
+        .into_element()
+}
+
+/// A sample subtitle over a still of a film, in the look of the settings, as large as in the
+/// player (the sample is as wide as the sheet, a player as the screen).
+fn subtitle_preview() -> impl IntoElement {
+    let tv = crate::ui::tokens::is_tv();
+    view()
+        .h(px(if tv { 200.0 } else { 180.0 }))
+        .rounded(px(26.0))
+        .overflow_hidden()
+        .bg(crate::ui::tokens::preview_backdrop())
+        .child(dynamic(move || {
+            let style = crate::settings::settings().subtitles;
+            view()
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom(px(crate::components::subtitle_bottom(style) / 2.0))
+                .items_center()
+                .px_4()
+                .child(crate::components::subtitle_text("This is how subtitles look.", style))
+                .into_element()
+        }))
 }
 
 /// When subtitles show.

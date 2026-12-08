@@ -1,0 +1,64 @@
+# The subtitles' look on a TV, with the remote: Settings, Audio & subtitles, Subtitle appearance
+# with its sample, a size picked on a page of its own (the row then says it), and the reset.
+appId: com.github.remux
+---
+# From a clean app (the debug build signs itself in): the look as it is by default, whatever a
+# run before this one left.
+- launchApp:
+    stopApp: true
+    clearState: true
+- runFlow:
+    file: ../../lib/open-page.yaml
+    env:
+      PAGE: Settings
+- runFlow:
+    file: ../../lib/remote-press.yaml
+    env:
+      TEXT: Audio & subtitles
+- runFlow:
+    file: ../../lib/remote-press.yaml
+    env:
+      TEXT: Subtitle appearance
+- extendedWaitUntil:
+    visible: This is how subtitles look.
+    timeout: 10000
+- assertVisible: "Size: Normal"
+- runFlow:
+    file: ../../lib/remote-press.yaml
+    env:
+      TEXT: "Size: Normal"
+# The sizes, under the sample (the remote scrolls down to the one it goes to).
+- extendedWaitUntil:
+    visible: Small
+    timeout: 10000
+- assertVisible: This is how subtitles look.
+- runFlow:
+    file: ../../lib/remote-press.yaml
+    env:
+      TEXT: Large
+# The remote's Back: a page back, not out of the settings.
+- pressKey: Back
+- extendedWaitUntil:
+    visible: "Size: Large"
+    timeout: 10000
+# Back to how it was, for the flows after this one.
+- runFlow:
+    file: ../../lib/remote-press.yaml
+    env:
+      TEXT: Reset to default
+- extendedWaitUntil:
+    visible: "Size: Normal"
+    timeout: 10000
+# Back twice more: Audio & subtitles, Settings' first page; once more closes the settings.
+- pressKey: Back
+- extendedWaitUntil:
+    visible: Subtitle appearance
+    timeout: 10000
+- pressKey: Back
+- extendedWaitUntil:
+    visible: Library order
+    timeout: 10000
+- pressKey: Back
+- extendedWaitUntil:
+    notVisible: Library order
+    timeout: 10000

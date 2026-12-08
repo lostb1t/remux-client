@@ -9,6 +9,7 @@ mod music_player;
 mod page_header;
 mod play_choice;
 mod settings;
+mod subtitle_text;
 
 pub use hero_item::{hero_item, HeroKind};
 pub use item_menu::{item_menu_host, open_item_menu};
@@ -19,3 +20,4 @@ pub use music_player::{music_host, play_buttons};
 pub use page_header::page_header;
 pub use play_choice::{cast_part, can_cast, open_cast_sheet, play_choice_host, play_with_choice};
 pub use settings::{open_settings, settings_host};
+pub use subtitle_text::{subtitle_bottom, subtitle_text};

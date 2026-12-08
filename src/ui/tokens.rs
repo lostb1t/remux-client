@@ -68,13 +68,15 @@ pub fn live() -> AdaptiveColor {
 pub fn avatar() -> AdaptiveColor {
     color("avatar")
 }
-/// A subtitle's text over the video, and the edge around its letters (Remux: white with a black
-/// outline, readable on any picture without a box hiding it).
-pub fn subtitle() -> AdaptiveColor {
-    color("subtitle")
-}
+/// The edge around a subtitle's letters, its shadow and its box (the letters' colour is the
+/// user's: `settings::SubtitleColor`).
 pub fn subtitle_edge() -> AdaptiveColor {
     color("subtitle-edge")
+}
+/// Behind the sample subtitle of the settings: a mid tone, as a film's picture often is, on which
+/// the difference between the edges shows.
+pub fn preview_backdrop() -> AdaptiveColor {
+    color("subtitle-preview")
 }
 /// The track of a progress bar.
 pub fn track() -> AdaptiveColor {

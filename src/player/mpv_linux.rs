@@ -634,6 +634,16 @@ impl NativeComponent for Mpv {
                 player.command(&["loadfile", url, "replace"]);
                 player.loaded.set(true);
             }
+            // The subtitles' sync, seconds (later when positive).
+            "subtitleDelay" => player.set("sub-delay", &value.and_then(JsonValue::as_f64).unwrap_or(0.0).to_string()),
+            // The subtitles' look: mpv's options, as name and value (`player/subtitle_style.rs`).
+            "subtitleStyle" => {
+                for pair in value.and_then(JsonValue::as_array).into_iter().flatten() {
+                    if let (Some(name), Some(value)) = (pair.get(0).and_then(JsonValue::as_str), pair.get(1).and_then(JsonValue::as_str)) {
+                        player.set(name, value);
+                    }
+                }
+            }
             "paused" => player.set("pause", if value.and_then(JsonValue::as_bool).unwrap_or(false) { "yes" } else { "no" }),
             "subtitle" => {
                 player.wanted_subtitle.set(value.and_then(JsonValue::as_i64).unwrap_or(-1));

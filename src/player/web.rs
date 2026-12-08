@@ -2,7 +2,9 @@
 //! the player's view (found by its test id, which NSH's page writes as `data-testid`), since a
 //! native component stays empty in a browser. Direct streams play as they are; HLS through Shaka
 //! (loaded from cdnjs as Remux does), or the browser's own where Shaka can't (an iPhone). Text
-//! subtitles are the browser's `<track>`s, fetched here first so a stream of another host works.
+//! subtitles are the browser's `<track>`s, fetched here first so a stream of another host works;
+//! the browser reads them but does not draw them: their text goes to the app, which draws it in
+//! the look of the settings, as on Android (`components::subtitle_text`).
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -21,6 +23,8 @@ pub const HOST: &str = "remux-video-host";
 /// How it plays, as the player reads it.
 pub struct Snapshot {
     pub position_ms: f64,
+    /// The subtitle's text now, its lines on lines of their own (empty: none).
+    pub cues: String,
     pub duration_ms: f64,
     pub paused: bool,
     pub ended: bool,
@@ -44,6 +48,10 @@ pub struct WebVideo {
     video: HtmlVideoElement,
     shaka: Rc<RefCell<Option<shaka::Player>>>,
     tracks: RefCell<Vec<(i64, HtmlTrackElement)>>,
+    /// The subtitle shown.
+    shown: Cell<Option<i64>>,
+    /// Told the text when the shown subtitle's changes, at once rather than at the next snapshot.
+    cue_listeners: RefCell<Vec<Closure<dyn FnMut()>>>,
     blobs: Rc<RefCell<Vec<String>>>,
     error: Rc<RefCell<Option<String>>>,
     /// Counts the streams loaded, so a late answer for an old one is dropped.
@@ -98,6 +106,8 @@ impl WebVideo {
             video,
             shaka: Rc::default(),
             tracks: RefCell::default(),
+            shown: Cell::new(None),
+            cue_listeners: RefCell::default(),
             blobs: Rc::default(),
             error: Rc::default(),
             generation: Rc::default(),
@@ -130,11 +140,42 @@ impl WebVideo {
                     Err(error) => log::warn!("subtitle {}: {error}", url.split('?').next().unwrap_or_default()),
                 }
             });
-            if let Some(track) = element.track() {
-                track.set_mode(if shown == Some(subtitle.index) { TextTrackMode::Showing } else { TextTrackMode::Hidden });
-            }
             tracks.push((subtitle.index, element));
         }
+        drop(tracks);
+        self.set_subtitle(shown);
+    }
+
+    /// Calls `changed` with the shown subtitle's text whenever it changes.
+    pub fn on_cues(self: &Rc<Self>, changed: impl Fn(String) + 'static) {
+        let changed = Rc::new(changed);
+        for (_, element) in self.tracks.borrow().iter() {
+            let Some(track) = element.track() else { continue };
+            let (this, changed) = (Rc::downgrade(self), changed.clone());
+            let listener = Closure::<dyn FnMut()>::new(move || {
+                if let Some(this) = this.upgrade() {
+                    changed(this.cues());
+                }
+            });
+            let _ = track.add_event_listener_with_callback("cuechange", listener.as_ref().unchecked_ref());
+            self.cue_listeners.borrow_mut().push(listener);
+        }
+    }
+
+    /// The text of the shown subtitle now, without its markup (`<i>`, `<c.yellow>`).
+    fn cues(&self) -> String {
+        let shown = self.shown.get();
+        let tracks = self.tracks.borrow();
+        let Some(list) = tracks.iter().find(|(index, _)| Some(*index) == shown).and_then(|(_, element)| element.track()).and_then(|track| track.active_cues()) else {
+            return String::new();
+        };
+        let mut lines = Vec::new();
+        for at in 0..list.length() {
+            if let Some(cue) = list.get(at).and_then(|cue| cue.dyn_into::<web_sys::VttCue>().ok()) {
+                lines.push(super::cues::without_markup(&cue.text()));
+            }
+        }
+        lines.join("\n")
     }
 
     fn play(&self) {
@@ -250,10 +291,12 @@ impl WebVideo {
         self.video.set_current_time(ms / 1000.0);
     }
 
+    /// The subtitle to read (hidden: the app draws it); the others are not read at all.
     pub fn set_subtitle(&self, index: Option<i64>) {
+        self.shown.set(index);
         for (track_index, element) in self.tracks.borrow().iter() {
             if let Some(track) = element.track() {
-                track.set_mode(if Some(*track_index) == index { TextTrackMode::Showing } else { TextTrackMode::Hidden });
+                track.set_mode(if Some(*track_index) == index { TextTrackMode::Hidden } else { TextTrackMode::Disabled });
             }
         }
     }
@@ -271,6 +314,7 @@ impl WebVideo {
         });
         Snapshot {
             position_ms: finite(self.video.current_time()) * 1000.0,
+            cues: self.cues(),
             duration_ms: finite(self.video.duration()) * 1000.0,
             paused: self.video.paused(),
             ended: self.video.ended(),
@@ -289,6 +333,7 @@ impl WebVideo {
                 let _ = player.destroy().await;
             });
         }
+        self.cue_listeners.borrow_mut().clear();
         for blob in self.blobs.borrow_mut().drain(..) {
             let _ = web_sys::Url::revoke_object_url(&blob);
         }
@@ -298,3 +343,4 @@ impl WebVideo {
         self.video.remove();
     }
 }
+
