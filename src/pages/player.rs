@@ -681,7 +681,15 @@ fn playback(
         let on_state = on_state.clone();
         let closing: Rc<std::cell::RefCell<Option<Rc<crate::player::web::WebVideo>>>> = Rc::default();
         let closing_at_end = closing.clone();
+        let polled = closing.clone();
+        // The player restarts (a live channel is started again) while these are pending: they
+        // run no more once its owner is gone, as its signals are gone with it.
+        let owner = Owner::current();
+        let attach_owner = owner.clone();
         set_timeout(Duration::from_millis(50), move || {
+            if !attach_owner.is_live() {
+                return;
+            }
             let Some(video) = crate::player::web::WebVideo::attach() else {
                 log::error!("the player's view is not in the page");
                 return;
@@ -693,7 +701,10 @@ fn playback(
             web_video.with(|slot| *slot = Some(video));
         });
         set_interval(Duration::from_millis(250), move || {
-            let Some(video) = web_video.with(|slot| slot.clone()) else { return };
+            if !owner.is_live() {
+                return;
+            }
+            let Some(video) = polled.borrow().clone() else { return };
             let now = video.snapshot();
             // The browser wants a press to start (an iPhone): it waits paused, with its controls.
             if now.blocked && !paused.get_untracked() {
