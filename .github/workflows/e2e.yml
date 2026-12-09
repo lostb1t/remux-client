@@ -175,10 +175,12 @@ jobs:
         if: ${{ always() }}
         run: e2e/emulator.sh stop
 
-  # The web app in a browser, as a user: against the same test server. Needs no APK. (Off on NSH
-  # 0.8.0, where `nsh test --target web` saw an empty screen for a Rust app: longbridge/nsh#4087,
-  # fixed in 0.9.0.)
+  # The web app in a browser, as a user: against the same test server. Needs no APK.
+  # Off for now: on NSH 0.9.0 nsh-testing does not build for wasm32 (`Screen::chain` is left out
+  # there, and the pointer hit test uses it), fixed by longbridge/nsh#5115 after the release. On
+  # again with the release after 0.9.0. (On 0.8.0 it saw an empty screen: #4087, fixed in 0.9.0.)
   web:
+    if: false
     name: Web
     runs-on: ubuntu-latest
     timeout-minutes: 45
