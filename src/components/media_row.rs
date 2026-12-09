@@ -218,7 +218,7 @@ pub fn media_row(title: String, query: MediaQuery, variant: CardVariant, place: 
             })
             .otherwise(move || {
                 // A plain scroll view with the cards of the row (a page of them, as in Remux), not
-                // a `virtual_list`: the remote goes to a row's first card, which a list that
+                // a `list`: the remote goes to a row's first card, which a list that
                 // reuses its cells for other items has no fixed view of.
                 let load = load.clone();
                 let stride = width + ui::card_gap();
