@@ -157,7 +157,8 @@ jobs:
         if: matrix.os == 'linux'
         run: |
           set -euo pipefail
-          sudo apt-get install -y -qq dpkg-dev flatpak flatpak-builder
+          # The libraries libmpv links, for dpkg-shlibdeps to name their packages.
+          sudo apt-get install -y -qq dpkg-dev flatpak flatpak-builder libasound2t64 libpulse0 libegl1 libdrm2
           app=$(find out -mindepth 1 -maxdepth 1 -type d | head -1)
           version="$(jq -r .version nsh.json)+git${GITHUB_SHA::7}"
           scripts/package-linux.sh deb "$app" dist "$version"
@@ -179,6 +180,9 @@ jobs:
       - name: Make the installer (Windows)
         if: matrix.os == 'windows'
         shell: bash
+        # Git Bash would take ISCC's `/D...` options for paths and turn them into Windows ones.
+        env:
+          MSYS2_ARG_CONV_EXCL: "*"
         run: |
           set -euo pipefail
           mkdir -p dist

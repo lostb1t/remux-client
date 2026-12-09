@@ -50,13 +50,13 @@ case "$format" in
     install_prefix "$root/usr"
     # What the executable and libmpv link, as the packages of this system name them (Ubuntu
     # 24.04: GTK 4.14, which the app needs); libmpv's own libraries come with it.
-    mkdir -p "$work/debian"
+    # (Its own libraries come from no package: --ignore-missing-info.)
+    mkdir -p "$work/debian" "$root/DEBIAN"
     printf 'Source: %s\n\nPackage: %s\nArchitecture: any\n' "$name" "$name" > "$work/debian/control"
-    depends=$(cd "$work" && dpkg-shlibdeps -O -l"$root/usr/lib/$id/lib" \
-      "$root/usr/lib/$id/$exe" "$root/usr/lib/$id"/lib/*.so.* 2>/dev/null \
+    depends=$(cd "$work" && dpkg-shlibdeps -O --ignore-missing-info -l"$root/usr/lib/$id/lib" \
+      "$root/usr/lib/$id/$exe" "$root/usr/lib/$id"/lib/*.so.* \
       | sed -n 's/^shlibs:Depends=//p')
     [ -n "$depends" ] || { echo "dpkg-shlibdeps found no dependencies" >&2; exit 1; }
-    mkdir -p "$root/DEBIAN"
     cat > "$root/DEBIAN/control" <<EOF
 Package: $name
 Version: $version
