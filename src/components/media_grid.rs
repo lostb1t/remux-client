@@ -84,7 +84,7 @@ pub fn media_grid(header: impl IntoElement, query: MediaQuery, caption: bool) ->
     let open = nav::open_media;
     let count = move || pages.with(|pages| pages.items.len());
     let gap = ui::card_gap();
-    crate::refresh::refreshable_with(virtual_list(count, move |at| {
+    crate::refresh::refreshable_with(list(count, move |at| {
         let media = move || pages.with(|pages| pages.items.get(at.index()).cloned());
         ui::grid_card(media, variant, caption, open)
     }), reload)

@@ -175,12 +175,10 @@ jobs:
         if: ${{ always() }}
         run: e2e/emulator.sh stop
 
-  # The web app in a browser, as a user: against the same test server. Needs no APK.
-  # Off for now: on NSH 0.8.0 `nsh test --target web` sees an empty screen for a Rust app (every
-  # test fails at its first step, while the app renders): longbridge/nsh#4087. On again once a
-  # release fixes it.
+  # The web app in a browser, as a user: against the same test server. Needs no APK. (Off on NSH
+  # 0.8.0, where `nsh test --target web` saw an empty screen for a Rust app: longbridge/nsh#4087,
+  # fixed in 0.9.0.)
   web:
-    if: false
     name: Web
     runs-on: ubuntu-latest
     timeout-minutes: 45
