@@ -81,7 +81,8 @@ the platform and the commit they were made from: `remux-android-<commit>.apk`,
 | --- | --- |
 | Android (phone and TV) | [Releases](../../releases), kept up to date with Obtainium (below) |
 | Web | Hosted at <https://app.remux.media>, as a Docker image, or as a zip (below) |
-| macOS, Linux | [Releases](../../releases): `remux-macos-<commit>.zip`, `remux-linux-<commit>.tar.gz` (Linux: mpv comes with it; a desktop with GTK 4.14 or later) |
+| macOS | [Releases](../../releases): `remux-macos-<commit>.dmg` (not notarized: the first time, right-click the app and choose Open) |
+| Linux | [Releases](../../releases): `remux-linux-<commit>` as `.deb`, `.AppImage`, `.flatpak` or `.tar.gz` (mpv comes with each; outside the Flatpak, a desktop with GTK 4.14 or later) |
 | iOS, Windows | Not yet: their players are still to come |
 
 The hosted version only works for servers that are behind a reverse proxy and have HTTPS set up

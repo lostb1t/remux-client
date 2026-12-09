@@ -4,7 +4,8 @@ name: Build Desktop
 # workflows use this one and take the `desktop-<os>` artifacts. On a Mac the video player is mpv
 # (the `RemuxMpv` framework, built here and put into the app); on Linux it is mpv too, a libmpv built
 # here (scripts/build-linux-mpv.sh) that goes in the app's `lib/`, loaded as the player starts; on
-# Windows the app plays nothing yet (PLAN.md).
+# Windows the app plays nothing yet (PLAN.md). What goes on a release: a .dmg (macOS), an installer
+# .exe (Windows), and a .tar.gz, .deb, AppImage and Flatpak (Linux).
 on:
   workflow_call:
     inputs:
@@ -150,17 +151,49 @@ jobs:
         if: matrix.os == 'macos'
         run: scripts/bundle-macos-framework.sh out/Remux.app
 
-      # One file per platform: the .app zipped (macOS), the zip and the .tar.gz nsh writes.
-      - name: Collect the package
+      # The Linux app installed the way each format does it: a .deb, an AppImage and a Flatpak,
+      # besides the .tar.gz, each with libmpv (scripts/package-linux.sh).
+      - name: Make the deb, AppImage and Flatpak (Linux)
+        if: matrix.os == 'linux'
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -qq dpkg-dev flatpak flatpak-builder
+          app=$(find out -mindepth 1 -maxdepth 1 -type d | head -1)
+          version="$(jq -r .version nsh.json)+git${GITHUB_SHA::7}"
+          scripts/package-linux.sh deb "$app" dist "$version"
+          scripts/package-linux.sh appimage "$app" dist "$version"
+          scripts/package-linux.sh flatpak "$app" dist "$version"
+
+      # The Mac app in a disk image, with a link to Applications to drag it to.
+      - name: Make the disk image (macOS)
+        if: matrix.os == 'macos'
+        run: |
+          set -euo pipefail
+          mkdir -p dist dmg
+          cp -R out/Remux.app dmg/
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname Remux -srcfolder dmg -fs HFS+ -format UDZO -ov dist/remux-macos.dmg
+          hdiutil verify dist/remux-macos.dmg
+
+      # The Windows app as an installer (windows/installer.iss).
+      - name: Make the installer (Windows)
+        if: matrix.os == 'windows'
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p dist
-          case "${{ matrix.os }}" in
-            macos) ditto -c -k --sequesterRsrc --keepParent out/Remux.app dist/remux-macos.zip ;;
-            windows) cp out/*.zip dist/remux-windows.zip ;;
-            linux) cp out/*.tar.gz dist/remux-linux.tar.gz ;;
-          esac
+          app=$(find out -mindepth 1 -maxdepth 1 -type d | head -1)
+          "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" \
+            "/DAppVersion=$(jq -r .version nsh.json)" \
+            "/DSourceDir=$(cygpath -w "$PWD/$app")" \
+            "/DOutputDir=$(cygpath -w "$PWD/dist")" \
+            windows/installer.iss
+
+      # What goes on the release: the .tar.gz nsh writes besides the packages above.
+      - name: Collect the package
+        if: matrix.os == 'linux'
+        run: |
+          cp out/*.tar.gz dist/remux-linux.tar.gz
           ls -la dist
 
       - name: Upload the package
