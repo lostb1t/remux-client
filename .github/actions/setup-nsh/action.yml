@@ -59,3 +59,14 @@ runs:
     - name: NSH's version
       shell: bash
       run: nsh --version
+
+    # NSH builds the app in a workspace of its own (`.nsh/rust`, not in git) with a lock of its
+    # own, which a fresh checkout resolves anew: then a crate that takes any newer NSH
+    # (nsh-icon: `nsh-core >= 0.7`) gets the newest, a second nsh-core the app does not build
+    # with. Started from the app's Cargo.lock, it builds with the versions that are in git; NSH
+    # keeps a lock that is there.
+    - name: Start NSH's workspace from the app's Cargo.lock
+      shell: bash
+      run: |
+        mkdir -p .nsh/rust
+        [ -f .nsh/rust/Cargo.lock ] || cp Cargo.lock .nsh/rust/Cargo.lock
