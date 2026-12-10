@@ -20,6 +20,31 @@ pub struct Settings {
     pub passthrough_off: bool,
     /// How the subtitles look.
     pub subtitles: SubtitleStyle,
+    /// The TV's layout or the others' (as the app starts).
+    pub layout: Layout,
+}
+
+/// The app's layout: the TV's (seen from a couch: larger, the remote's menu) or the others' (a
+/// desktop's, a phone's, by the window). Automatic: the TV's on an Android TV, in Steam's Game
+/// Mode, and on a screen that is a TV (`screen`). Read once, as the app starts.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Layout {
+    #[default]
+    Automatic,
+    Tv,
+    Desktop,
+}
+
+impl Layout {
+    pub const ALL: [Self; 3] = [Self::Automatic, Self::Tv, Self::Desktop];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Automatic => "Automatic",
+            Self::Tv => "TV",
+            Self::Desktop => "Desktop",
+        }
+    }
 }
 
 /// How text subtitles look, in every player: the app draws them on Android and the web, mpv

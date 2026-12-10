@@ -59,7 +59,7 @@ pub fn discover() -> AnyElement {
     // with the field's focus), as in Remux. Here, not in the header, which a search makes again.
     let searched = signal(0u32);
     effect(move || {
-        if searched.get() == 0 || !crate::ui::tokens::is_tv() {
+        if searched.get() == 0 || !crate::ui::tokens::keys_now() {
             return;
         }
         spawn(async move {

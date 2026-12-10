@@ -31,6 +31,7 @@ enum Page {
     SubtitleHeight,
     AudioLanguage,
     MetadataLanguage,
+    Layout,
 }
 
 impl Page {
@@ -52,6 +53,7 @@ impl Page {
             Page::SubtitleHeight => "Height",
             Page::AudioLanguage => "Audio language",
             Page::MetadataLanguage => "Titles and descriptions",
+            Page::Layout => "Layout",
         }
     }
 }
@@ -129,6 +131,7 @@ fn page_of(page: Page) -> AnyElement {
             Page::SubtitleHeight => look_choices(&SubtitleHeight::ALL, |height| height.name().to_owned(), |style| style.height, |style, height| style.height = height),
             Page::AudioLanguage => language_page(Which::Audio).into_element(),
             Page::MetadataLanguage => metadata_language_page().into_element(),
+            Page::Layout => layout_page().into_element(),
         })
         .into_element()
 }
@@ -164,6 +167,7 @@ fn main_page() -> impl IntoElement {
                 rows.push(ui::menu_row(None, "Playback", true, || go(Page::Playback)));
             }
             rows.push(ui::menu_row(None, "Library order", true, || go(Page::Libraries)));
+            rows.push(ui::menu_row(None, format!("Layout: {}", crate::settings::settings().layout.name()), true, || go(Page::Layout)));
             ui::menu_group(rows).into_element()
         }))
         // The other accounts of this device, and a way to sign in as one that is not there yet.
@@ -568,6 +572,36 @@ fn look_choices<T: Copy + PartialEq + 'static>(
             .into_element()
         }))
         .into_element()
+}
+
+/// The layout: Automatic, TV or Desktop, which the app takes as it starts. What Automatic makes
+/// of this screen, and what shows now.
+fn layout_page() -> impl IntoElement {
+    let screens = crate::screen::screens();
+    let found = if cfg!(target_arch = "wasm32") {
+        "A browser does not say how large the screen is: on a TV, choose TV.".to_owned()
+    } else if screens.is_empty() {
+        "This screen does not say how large it is.".to_owned()
+    } else {
+        let names: Vec<String> = screens.iter().map(crate::screen::Screen::describe).collect();
+        format!("This screen: {}.", names.join(", "))
+    };
+    let now = if crate::ui::tokens::is_tv() { "the TV layout" } else { "the desktop layout" };
+    view()
+        .gap_3()
+        .child(dynamic(|| {
+            let current = crate::settings::settings().layout;
+            ui::menu_group(
+                crate::settings::Layout::ALL
+                    .iter()
+                    .map(|&layout| ui::menu_choice_checked(layout.name(), None, layout == current, move || crate::settings::update(|settings| settings.layout = layout)))
+                    .collect(),
+            )
+            .into_element()
+        }))
+        .child(ui::menu_note(format!(
+            "Automatic takes the TV layout on an Android TV, in Steam's Game Mode, and on a screen of 40 inches or more or one named a TV. {found} Remux shows {now} now; a change shows when it starts again."
+        )))
 }
 
 /// A sample subtitle over a still of a film, in the look of the settings, as large as in the

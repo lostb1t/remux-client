@@ -26,3 +26,13 @@ pub use read_more::read_more;
 pub use row_arrows::RowArrows;
 pub use skeleton::skeleton_box;
 pub use surface::glass_surface;
+
+/// A part of a builder's chain made by a function of its own (NSH's `when` with no condition):
+/// `view().apply(keys).child(…)`.
+pub trait Apply: Sized {
+    fn apply(self, f: impl FnOnce(Self) -> Self) -> Self {
+        f(self)
+    }
+}
+
+impl<T> Apply for T {}

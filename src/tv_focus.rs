@@ -1,11 +1,14 @@
-//! Where a TV's remote goes between the parts of a page, where Android's own search for the
-//! nearest view would go elsewhere (Remux's `TvFocus`): down from the hero to the first row, up and
-//! down between rows to the first card of a row, up from the first row to Play, up from the hero
-//! to the menu. Within a row and along the hero's buttons, left and right are Android's own.
+//! Where the keys (a TV's remote, a keyboard, a controller) go between the parts of a page, where
+//! the platform's own search for the nearest view would go elsewhere (Remux's `TvFocus`): down
+//! from the hero to the first row, up and down between rows to the first card of a row, up from
+//! the first row to Play, up from the hero to the menu. Within a row and along the hero's
+//! buttons, left and right are the platform's own (Android's focus search; on Linux the app's,
+//! `linux/arrows.rs`). On every device: what moves the focus by itself (back to what opened a page,
+//! onto a place's first element) only while keys drive the app (`ui::tokens::keys`).
 //!
 //! Each page has a [`Scope`] of its own, in its context, so a page opened over another does not
-//! send the remote to the one under it. The parts register the views the remote jumps to; the keys
-//! are taken from Android with `capture_keys` where a part sends them elsewhere.
+//! send the keys to the one under it. The parts register the views the keys jump to; the keys
+//! are taken from the platform with `capture_keys` where a part sends them elsewhere.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -196,11 +199,9 @@ thread_local! {
     static OPENERS: RefCell<HashMap<crate::nav::Place, Vec<Option<ElementRef>>>> = RefCell::default();
 }
 
-/// `target` was pressed: if it opens a page, Back comes back to it.
+/// `target` was pressed: if it opens a page, Back comes back to it (when keys drive the app).
 pub fn pressed(target: ElementRef) {
-    if crate::ui::tokens::is_tv() {
-        PRESSED.with(|pressed| pressed.set(Some((target, nsh_core::time::unix_ms()))));
-    }
+    PRESSED.with(|pressed| pressed.set(Some((target, nsh_core::time::unix_ms()))));
 }
 
 thread_local! {
@@ -219,7 +220,7 @@ pub fn played() {
 /// The player closed: the focus back to what started it, if that is known.
 pub fn back_from_player() -> bool {
     match PLAYED_FROM.with(Cell::take) {
-        Some(from) if crate::ui::tokens::is_tv() => {
+        Some(from) if crate::ui::tokens::keys_now() => {
             global::<GiveBack>().set(GiveBack(Some(from)));
             true
         }
@@ -250,7 +251,7 @@ pub fn closed(place: crate::nav::Place, depth: usize) {
         list.truncate(depth);
         opener
     });
-    if let (true, Some(opener)) = (crate::ui::tokens::is_tv(), opener) {
+    if let (true, Some(opener)) = (crate::ui::tokens::keys_now(), opener) {
         // Not a timer of this listener's: it belongs to the page that is going, and goes with it.
         // The shell's, which stays (`give_back`).
         global::<GiveBack>().set(GiveBack(Some(opener)));
@@ -275,7 +276,10 @@ pub fn to_first_later(place: crate::nav::Place) {
 /// once, by the shell.
 pub fn give_back() {
     effect(|| {
-        if let FirstLater(Some((place, _))) = global::<FirstLater>().get() {
+        // Only when keys drive the app: a click on the menu leaves the focus alone.
+        if let FirstLater(Some((place, _))) = global::<FirstLater>().get()
+            && crate::ui::tokens::keys_now()
+        {
             set_timeout(std::time::Duration::from_millis(150), move || to_first(place));
         }
     });

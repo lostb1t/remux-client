@@ -82,10 +82,10 @@ pub fn play_choice_host() -> impl IntoElement {
             match versions {
                 None => view().items_center().py_6().child(ui::spinner()).into_element(),
                 Some(versions) => {
-                    // A TV's remote on the first version, once they are there (the sheet put it
-                    // on its close button while they loaded, and the page under it took it back).
+                    // The keys on the first version, once they are there (the sheet put them on
+                    // its close button while they loaded, and the page under it took them back).
                     let first = element_ref();
-                    if crate::ui::tokens::is_tv() {
+                    if crate::ui::tokens::keys_now() {
                         set_timeout(std::time::Duration::from_millis(150), move || first.focus());
                     }
                     ui::menu_group(

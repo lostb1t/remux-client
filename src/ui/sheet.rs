@@ -261,16 +261,14 @@ fn from_below(size: Size, open: Signal<bool>, label: SharedString, title: Title,
     let window = window();
     let limit: Length = px(window.height.0 * if full { SHARE_FULL } else { SHARE_FIT }).into();
     let width = window.width.0;
-    // A remote's focus goes into the sheet as it opens (to its close button, at the top; down
-    // goes on to the rows): what had it is under the sheet, or gone.
+    // The keys' focus goes into the sheet as it opens (to its close button, at the top; down
+    // goes on to the rows): what had it is under the sheet, or gone. Not for a finger or a mouse.
     let close = element_ref();
-    if is_tv() {
-        effect(move || {
-            if open.get() {
-                set_timeout(std::time::Duration::from_millis(700), move || first.unwrap_or(close).focus());
-            }
-        });
-    }
+    effect(move || {
+        if open.get() && crate::ui::tokens::keys_now() {
+            set_timeout(std::time::Duration::from_millis(700), move || first.unwrap_or(close).focus());
+        }
+    });
     // Android's back button (and Escape) on a page opened from another goes back to it, as the
     // app's pages do; on the first page it closes the sheet.
     let back_key = back.clone();

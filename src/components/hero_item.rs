@@ -52,10 +52,9 @@ pub fn hero_item(media: Media, kind: HeroKind, autofocus: bool, on_open: impl Fn
     let watchlist = signal(media.is_watchlist());
     let play_ref = element_ref();
     let (favorite_ref, watched_ref, watchlist_ref) = (element_ref(), element_ref(), element_ref());
-    if is_tv() {
-        focus.set_play(play_ref);
-    }
-    if autofocus && is_tv() {
+    focus.set_play(play_ref);
+    // The keys start on the hero (a TV always; elsewhere once keys drive the app).
+    if autofocus && crate::ui::tokens::keys_now() {
         // The button pressed before this title was loaded again, else Play.
         let id = media.id;
         let again = PRESSED.with(|pressed| pressed.take()).filter(|(pressed, _)| *pressed == id).map(|(_, side)| side);
@@ -277,23 +276,22 @@ pub fn hero_item(media: Media, kind: HeroKind, autofocus: bool, on_open: impl Fn
                         // next button.
                         .gap(px(if is_tv() { 2.0 * crate::ui::FOCUS_RING_ROOM + 4.0 } else { 10.0 }))
                         // Up goes to the menu, down to the first row (Remux), not to the dots
-                        // under the buttons that Android would find first.
-                        .when(is_tv(), |v| {
-                            v.capture_keys(tv_focus::capture(&["up", "down"])).on_key_down(move |event: &KeyEvent| match event.key.as_ref() {
-                                "ArrowDown" => {
-                                    focus.to_row_after(None);
+                        // under the buttons that Android would find first. On every device.
+                        .capture_keys(tv_focus::capture(&["up", "down"]))
+                        .on_key_down(move |event: &KeyEvent| match event.key.as_ref() {
+                            "ArrowDown" => {
+                                focus.to_row_after(None);
+                            }
+                            // Up: the link to the show where there is one (a page over a place has
+                            // no menu), else the menu.
+                            "ArrowUp" => {
+                                if has_show_link {
+                                    show_link.focus();
+                                } else {
+                                    tv_focus::to_menu();
                                 }
-                                // Up: the link to the show where there is one (a page over a place has
-                                // no menu), else the menu.
-                                "ArrowUp" => {
-                                    if has_show_link {
-                                        show_link.focus();
-                                    } else {
-                                        tv_focus::to_menu();
-                                    }
-                                }
-                                _ => {}
-                            })
+                            }
+                            _ => {}
                         })
                         // Play, with a part to cast with on its right where there is a Chromecast.
                         .child(

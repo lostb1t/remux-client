@@ -72,26 +72,21 @@ fn season_episodes(seasons: Vec<Media>, current: Option<Uuid>, place: usize) -> 
             let row = element_ref();
             // The remote comes into the seasons at the chosen one; up and down go to the rows
             // around them (Android went past them, from Play to the episodes and back).
-            let chosen = move |chip: ElementRef| {
-                if is_tv() {
-                    focus.set_row(place, chip);
-                }
-            };
+            let chosen = move |chip: ElementRef| focus.set_row(place, chip);
             scroll()
                 .element_ref(&row)
                 .test_id("seasons")
                 .horizontal()
                 .scrollbar(false)
-                .when(is_tv(), move |v| {
-                    v.capture_keys(tv_focus::capture(&["up", "down"])).on_key_down(move |event: &KeyEvent| match event.key.as_ref() {
-                        "ArrowDown" => {
-                            focus.to_row_after(Some(place));
-                        }
-                        "ArrowUp" => {
-                            focus.to_row_before(place);
-                        }
-                        _ => {}
-                    })
+                .capture_keys(tv_focus::capture(&["up", "down"]))
+                .on_key_down(move |event: &KeyEvent| match event.key.as_ref() {
+                    "ArrowDown" => {
+                        focus.to_row_after(Some(place));
+                    }
+                    "ArrowUp" => {
+                        focus.to_row_before(place);
+                    }
+                    _ => {}
                 })
                 .child(view().px_6().py(px(ui::FOCUS_RING_ROOM)).child(ui::chips(options, move || selected.get(), move |season| selected.set(season), Some(row), chosen)))
         })
@@ -144,9 +139,8 @@ fn episodes(selected: Signal<Uuid>, place: usize, focus: tv_focus::Scope) -> imp
     view()
         .bind_opacity(&opacity)
         // Up and down to the rows around; right on the last episode stays there.
-        .when(is_tv(), move |v| {
-            v.capture_keys(tv_focus::row_capture(move || focused.get() + 1 >= count())).on_key_down(tv_focus::row_keys(focus, place))
-        })
+        .capture_keys(tv_focus::row_capture(move || focused.get() + 1 >= count()))
+        .on_key_down(tv_focus::row_keys(focus, place))
         .child(arrows.around(
             scroll()
                 .element_ref(&row)
@@ -161,22 +155,22 @@ fn episodes(selected: Signal<Uuid>, place: usize, focus: tv_focus::Scope) -> imp
                     move || shown.get(),
                     |episode: &Media| episode.id,
                     move |episode, at| {
-                        let card = episode_card(episode.get_untracked()).on_focus(move || {
+                        let me = element_ref();
+                        let card = episode_card(episode.get_untracked(), me).on_focus(move || {
                             let now = at.get_untracked();
                             if focused.with_untracked(|focused| *focused != now) {
                                 focused.set(now);
                             }
                             if is_tv() {
                                 glide.show_neighbours(now, untracked(count), EPISODE_WIDTH, 16.0, 24.0);
+                            } else if crate::ui::tokens::keys_now() {
+                                me.reveal(RevealOptions::default().horizontal(ScrollAlignment::Nearest).vertical(ScrollAlignment::Nearest));
                             }
                         });
-                        if is_tv() && at.get_untracked() == 0 {
-                            let target = element_ref();
-                            focus.set_row(place, target);
-                            card.element_ref(&target)
-                        } else {
-                            card
+                        if at.get_untracked() == 0 {
+                            focus.set_row(place, me);
                         }
+                        card
                     },
                 )),
             ),
@@ -189,11 +183,10 @@ fn episodes(selected: Signal<Uuid>, place: usize, focus: tv_focus::Scope) -> imp
 
 /// An episode: its still, its number, its title and the start of its story; how far it was
 /// watched under the still.
-fn episode_card(episode: Media) -> View {
+fn episode_card(episode: Media, me: ElementRef) -> View {
     let still = server().still_url(&episode, (EPISODE_WIDTH * pixel_ratio()).ceil() as u32);
     let progress = episode.progress();
     let (media_type, id) = (episode.media_type.clone(), episode.id);
-    let me = element_ref();
     view()
         .element_ref(&me)
         .focusable(true)

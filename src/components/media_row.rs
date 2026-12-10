@@ -173,30 +173,30 @@ pub fn media_row(title: String, query: MediaQuery, variant: CardVariant, place: 
         // Up and down go to the first card of the row above or below (or Play above the first),
         // not to the card nearest to the one with the focus. Right on the last card stays there
         // (Android would go on to whatever is nearest, in the row above), and asks for the next
-        // page if there is one.
-        .when(is_tv(), {
+        // page if there is one. On every device: a keyboard's arrows do the same.
+        .capture_keys({
+            let up_down = place.is_some();
+            move || {
+                let last = focused.get() + 1 >= count();
+                match (up_down, last) {
+                    (true, true) => tv_focus::capture(&["up", "down", "right"]),
+                    (true, false) => tv_focus::capture(&["up", "down"]),
+                    (false, true) => tv_focus::capture(&["right"]),
+                    (false, false) => KeyCapture::None,
+                }
+            }
+        })
+        .on_key_down({
             let load = load.clone();
-            move |v| {
-                let up_down = place.is_some();
-                v.capture_keys(move || {
-                    let last = focused.get() + 1 >= count();
-                    match (up_down, last) {
-                        (true, true) => tv_focus::capture(&["up", "down", "right"]),
-                        (true, false) => tv_focus::capture(&["up", "down"]),
-                        (false, true) => tv_focus::capture(&["right"]),
-                        (false, false) => KeyCapture::None,
-                    }
-                })
-                .on_key_down(move |event: &KeyEvent| match (event.key.as_ref(), place) {
-                    ("ArrowDown", Some(place)) => {
-                        focus.to_row_after(Some(place));
-                    }
-                    ("ArrowUp", Some(place)) => {
-                        focus.to_row_before(place);
-                    }
-                    ("ArrowRight", _) => load(),
-                    _ => {}
-                })
+            move |event: &KeyEvent| match (event.key.as_ref(), place) {
+                ("ArrowDown", Some(place)) => {
+                    focus.to_row_after(Some(place));
+                }
+                ("ArrowUp", Some(place)) => {
+                    focus.to_row_before(place);
+                }
+                ("ArrowRight", _) => load(),
+                _ => {}
             }
         })
         .child(
@@ -267,7 +267,7 @@ pub fn media_row(title: String, query: MediaQuery, variant: CardVariant, place: 
                                 move |media, at| {
                                     // The row's first card is where the remote comes in.
                                     let me = element_ref();
-                                    if let (true, Some(place), 0) = (is_tv(), place, at.get_untracked()) {
+                                    if let (Some(place), 0) = (place, at.get_untracked()) {
                                         focus.set_row(place, me);
                                     }
                                     // The name and year under the picture (Remux's `caption`).
@@ -283,6 +283,9 @@ pub fn media_row(title: String, query: MediaQuery, variant: CardVariant, place: 
                                         }
                                         if is_tv() {
                                             show_neighbours(now);
+                                        } else if crate::ui::tokens::keys_now() {
+                                            // The keys went there: in view (a click is already).
+                                            me.reveal(RevealOptions::default().horizontal(ScrollAlignment::Nearest).vertical(ScrollAlignment::Nearest));
                                         }
                                     })
                                     .style_when(move || !card_drawn(at.get()), |s| s.invisible())
