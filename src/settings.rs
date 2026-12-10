@@ -24,25 +24,27 @@ pub struct Settings {
     pub layout: Layout,
 }
 
-/// The app's layout: the TV's (seen from a couch: larger, the remote's menu) or the others' (a
-/// desktop's, a phone's, by the window). Automatic: the TV's on an Android TV, in Steam's Game
+/// The app's layout: the TV's (seen from a couch: larger, the remote's menu) or the standard one,
+/// which follows the window (a phone's, a tablet's, a desktop's). Automatic: the TV's on an Android TV, in Steam's Game
 /// Mode, and on a screen that is a TV (`screen`). Read once, as the app starts.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Layout {
     #[default]
     Automatic,
     Tv,
-    Desktop,
+    /// Kept as "Desktop" by the first builds that had the setting.
+    #[serde(alias = "Desktop")]
+    Standard,
 }
 
 impl Layout {
-    pub const ALL: [Self; 3] = [Self::Automatic, Self::Tv, Self::Desktop];
+    pub const ALL: [Self; 3] = [Self::Automatic, Self::Standard, Self::Tv];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Automatic => "Automatic",
             Self::Tv => "TV",
-            Self::Desktop => "Desktop",
+            Self::Standard => "Standard",
         }
     }
 }
@@ -200,4 +202,16 @@ pub fn update(change: impl FnOnce(&mut Settings)) {
         let _ = Storage::set_item(SETTINGS_KEY, text);
     }
     global::<Loaded>().set(Loaded(Some(next)));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_layout_kept_as_desktop_is_standard() {
+        let settings: Settings = serde_json::from_str(r#"{"layout":"Desktop"}"#).unwrap();
+        assert_eq!(settings.layout, Layout::Standard);
+        assert_eq!(serde_json::to_string(&Layout::Standard).unwrap(), r#""Standard""#);
+    }
 }

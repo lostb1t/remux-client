@@ -107,7 +107,7 @@ pub fn is_tv() -> bool {
     static LAYOUT: std::sync::OnceLock<crate::settings::Layout> = std::sync::OnceLock::new();
     match *LAYOUT.get_or_init(|| untracked(crate::settings::settings).layout) {
         crate::settings::Layout::Tv => true,
-        crate::settings::Layout::Desktop => false,
+        crate::settings::Layout::Standard => false,
         crate::settings::Layout::Automatic => automatic_tv(),
     }
 }

@@ -574,7 +574,7 @@ fn look_choices<T: Copy + PartialEq + 'static>(
         .into_element()
 }
 
-/// The layout: Automatic, TV or Desktop, which the app takes as it starts. What Automatic makes
+/// The layout: Automatic, Standard or TV, which the app takes as it starts. What Automatic makes
 /// of this screen, and what shows now.
 fn layout_page() -> impl IntoElement {
     let screens = crate::screen::screens();
@@ -586,7 +586,7 @@ fn layout_page() -> impl IntoElement {
         let names: Vec<String> = screens.iter().map(crate::screen::Screen::describe).collect();
         format!("This screen: {}.", names.join(", "))
     };
-    let now = if crate::ui::tokens::is_tv() { "the TV layout" } else { "the desktop layout" };
+    let now = if crate::ui::tokens::is_tv() { "the TV layout" } else { "the standard layout" };
     view()
         .gap_3()
         .child(dynamic(|| {
@@ -600,7 +600,7 @@ fn layout_page() -> impl IntoElement {
             .into_element()
         }))
         .child(ui::menu_note(format!(
-            "Automatic takes the TV layout on an Android TV, in Steam's Game Mode, and on a screen of 40 inches or more or one named a TV. {found} Remux shows {now} now; a change shows when it starts again."
+            "Standard follows the window: a phone's, a tablet's, a desktop's. TV is for a TV with a remote: larger, and hard to use on a phone. Automatic takes the TV layout on an Android TV, in Steam's Game Mode, and on a screen of 40 inches or more or one named a TV. {found} Remux shows {now} now. A change takes effect after a restart: close Remux completely and open it again."
         )))
 }
 
