@@ -2,6 +2,7 @@
 
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 mod account;
+mod back;
 mod address;
 mod app_host;
 mod capabilities;
@@ -18,8 +19,9 @@ mod media;
 mod music;
 mod nav;
 #[cfg(target_os = "linux")]
-mod game_mode;
+mod linux;
 mod glide;
+mod screen;
 mod sdks;
 mod server;
 mod session;
@@ -67,7 +69,7 @@ fn components(components: &nsh_platform_macos::Components) {
 #[native_components(linux)]
 fn components(components: &nsh_platform_linux::Components) {
     player::mpv_linux::register(components);
-    game_mode::start();
+    linux::start();
 }
 
 /// The app's root: signs in, then shows the shell.

@@ -63,6 +63,12 @@ pub fn shell() -> impl IntoElement {
     // The web: an address for each page, which the browser's back, forward and reload follow.
     #[cfg(target_arch = "wasm32")]
     crate::address::start();
+    // The TV's layout on Linux (an HTPC, Steam's Game Mode): full screen at the TV's size, as an
+    // Android TV has it.
+    #[cfg(target_os = "linux")]
+    if is_tv() {
+        crate::linux::tv_size();
+    }
     // Chromecasts on the network, to cast to from a phone.
     if !is_tv() {
         crate::cast::start();
@@ -70,7 +76,7 @@ pub fn shell() -> impl IntoElement {
     // The spinner of a pull to refresh, turned off after a while.
     crate::refresh::host();
     // Back on the first page of another place goes Home, as in Remux; on Home's it leaves the app.
-    on_back_press(|| {
+    crate::back::on_back(|| {
         // A phone's pages over a place slide away (a TV's `nav_stack` takes Back itself).
         if !is_tv() && crate::stack::back() {
             return true;
@@ -84,6 +90,8 @@ pub fn shell() -> impl IntoElement {
     });
     view()
         .flex_1()
+        // Escape that reached the shell is back on Linux, where NSH does not bring it (`back`).
+        .on_key_down(crate::back::escape)
         .children(Place::ALL.map(|place| {
             view()
                 .absolute()
@@ -255,7 +263,7 @@ fn tv_menu() -> impl IntoElement {
     // the first page leaves): away from the top it goes up; at the top it opens the menu; with
     // the menu open it leaves the app on Home, else it goes Home. A page over the place is
     // `nav_stack`'s to close.
-    on_back_press(move || {
+    crate::back::on_back(move || {
         let place = nav::place();
         if open.get_untracked() {
             if !by_back.with(|by| *by) {

@@ -28,7 +28,7 @@ pub fn music_host() -> impl IntoElement {
         untracked(move || music::on_track(id));
     });
     // Back closes the queue first, then the page.
-    on_back_press(|| {
+    crate::back::on_back(|| {
         let open = music::expanded().get_untracked();
         if open.queue {
             music::expanded().update(|expanded| expanded.queue = false);

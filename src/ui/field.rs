@@ -46,13 +46,16 @@ fn made(kind: FieldKind, value: Signal<String>, placeholder: impl Into<String>, 
         .on_submit(move |text: &str| {
             match next {
                 Some(next) => next.focus(),
-                // A TV's remote goes on from the field once it is sent (the keyboard goes with its
-                // focus): what was asked for is below it.
-                None if super::tokens::is_tv() => me.blur(),
+                // Keys go on from the field once it is sent (a TV's keyboard goes with its focus):
+                // what was asked for is below it.
+                None if super::tokens::keys_now() => me.blur(),
                 None => {}
             }
             on_submit(text)
         })
+        // Escape in it leaves it, it is no back (`back::escape`).
+        .on_focus(|| crate::back::typing(true))
+        .on_blur(|| crate::back::typing(false))
         // Where the remote is, when the keyboard is closed.
         .focus_visible(|s| s.outline(px(3.0)).outline_offset(px(1.0)).outline_color(theme().ring))
         .placeholder(placeholder.into())

@@ -101,11 +101,41 @@ pub mod motion {
     pub const FOCUS_SCALE: f32 = 1.12;
 }
 
-/// A TV: seen from a distance, driven with a remote, often with a weak chip. Steam's Game Mode
-/// (a Steam Deck, Steam on a TV) is one too: driven with a controller, whose buttons Steam turns
-/// into the arrows, Enter and Escape a remote gives.
+/// The TV's layout: seen from a distance (larger, the remote's menu and pages). The setting's
+/// (`settings::Layout`), read once as the app starts: the layout is made once.
 pub fn is_tv() -> bool {
-    idiom() == Idiom::Tv || game_mode()
+    static LAYOUT: std::sync::OnceLock<crate::settings::Layout> = std::sync::OnceLock::new();
+    match *LAYOUT.get_or_init(|| untracked(crate::settings::settings).layout) {
+        crate::settings::Layout::Tv => true,
+        crate::settings::Layout::Desktop => false,
+        crate::settings::Layout::Automatic => automatic_tv(),
+    }
+}
+
+/// What "Automatic" takes for a TV: an Android TV (or one NSH says is a TV); Steam's Game Mode (a
+/// Steam Deck, Steam on a TV: driven with a controller, whose buttons Steam turns into the
+/// arrows, Enter and Escape a remote gives); a screen that is a TV (`screen`: 40 inches or more,
+/// or named a TV), looked at once.
+pub fn automatic_tv() -> bool {
+    static SCREEN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    idiom() == Idiom::Tv || game_mode() || *SCREEN.get_or_init(crate::screen::on_tv)
+}
+
+/// Keys drive the app now: a remote, a keyboard, a controller. Always on a TV; elsewhere while the
+/// last input was a key (NSH's input modality), until a pointer or a finger is used again.
+/// Reactive where it is read in a binding.
+///
+/// The keys work on every device whatever this says (a row's up and down, the arrows on Linux):
+/// this is for what moves the focus by itself (into a sheet as it opens, back to what opened a
+/// page, onto a place's first element), which would only show a mouse's user a focus ring jump
+/// about.
+pub fn keys() -> bool {
+    is_tv() || input_modality() == Some(nsh_core::platform::InputModality::Keyboard)
+}
+
+/// [`keys`] where it is read in a listener, not to follow.
+pub fn keys_now() -> bool {
+    untracked(keys)
 }
 
 /// Steam's Game Mode: gamescope's session, which sets `XDG_CURRENT_DESKTOP` (its Desktop Mode is

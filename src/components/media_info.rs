@@ -145,9 +145,8 @@ pub fn media_info(item: &Media, place: usize) -> impl IntoElement {
     let wide = is_wide();
     let focus = tv_focus::Scope::current();
     let me = element_ref();
-    if is_tv() {
-        focus.set_row(place, me);
-    }
+    focus.set_row(place, me);
+    // A stop of the keys' own (the story is read there), on every device; up to the row above.
     view()
         .element_ref(&me)
         .test_id("about")
@@ -155,16 +154,14 @@ pub fn media_info(item: &Media, place: usize) -> impl IntoElement {
         .py_2()
         .gap_3()
         .rounded_lg()
-        .when(is_tv(), move |v| {
-            v.focusable(true)
-                .mx_3()
-                .focus_visible(|s| s.bg(group()))
-                .capture_keys(tv_focus::capture(&["up"]))
-                .on_key_down(move |event: &nsh_core::keyboard::KeyEvent| {
-                    if event.key.as_ref() == "ArrowUp" {
-                        focus.to_row_before(place);
-                    }
-                })
+        .when(is_tv(), |v| v.mx_3())
+        .focusable(true)
+        .focus_visible(|s| s.bg(group()))
+        .capture_keys(tv_focus::capture(&["up"]))
+        .on_key_down(move |event: &nsh_core::keyboard::KeyEvent| {
+            if event.key.as_ref() == "ArrowUp" {
+                focus.to_row_before(place);
+            }
         })
         .child(text("About").px(px(if is_tv() { 12.0 } else { 24.0 })).text_xl().font_weight(FontWeight::SEMIBOLD).text_color(theme().foreground))
         .child(
@@ -327,7 +324,7 @@ fn trailers(cards: Vec<TrailerCard>, title_picture: Option<String>, place: usize
     let glide = crate::glide::Glide::new(row, true);
     let cards = cards.into_iter().enumerate().map(move |(at, card)| {
         let me = element_ref();
-        if is_tv() && at == 0 {
+        if at == 0 {
             focus.set_row(place, me);
         }
         let card = match card {
@@ -348,6 +345,8 @@ fn trailers(cards: Vec<TrailerCard>, title_picture: Option<String>, place: usize
             }
             if is_tv() {
                 glide.show_neighbours(at, count, TRAILER_WIDTH, TRAILER_GAP, 24.0);
+            } else if crate::ui::tokens::keys_now() {
+                me.reveal(RevealOptions::default().horizontal(ScrollAlignment::Nearest).vertical(ScrollAlignment::Nearest));
             }
         })
     });
@@ -373,7 +372,8 @@ fn trailers(cards: Vec<TrailerCard>, title_picture: Option<String>, place: usize
             |_| {},
         ))
         // Up and down to the rows around; right on the last trailer stays there.
-        .when(is_tv(), move |v| v.capture_keys(tv_focus::row_capture(move || focused.get() + 1 >= count)).on_key_down(tv_focus::row_keys(focus, place)))
+        .capture_keys(tv_focus::row_capture(move || focused.get() + 1 >= count))
+        .on_key_down(tv_focus::row_keys(focus, place))
 }
 
 /// How many of the cast to show; the rest is mostly bit parts.
@@ -404,7 +404,9 @@ pub fn cast_row(item: &Media, place: usize) -> Option<impl IntoElement> {
                     let portrait = server.person_image_url(&person);
                     let initial = person.name.chars().next().map(String::from).unwrap_or_default();
                     let (id, name) = (person.id, person.name.clone());
+                    let me = element_ref();
                     let card = view()
+                        .element_ref(&me)
                         .focusable(true)
                         .role(AccessibilityRole::Button)
                         .label(person.name.clone())
@@ -438,18 +440,18 @@ pub fn cast_row(item: &Media, place: usize) -> Option<impl IntoElement> {
                         }
                         if is_tv() {
                             glide.show_neighbours(at, count, 96.0, 16.0, 24.0);
+                        } else if crate::ui::tokens::keys_now() {
+                            me.reveal(RevealOptions::default().horizontal(ScrollAlignment::Nearest).vertical(ScrollAlignment::Nearest));
                         }
                     });
-                    if is_tv() && at == 0 {
-                        let target = element_ref();
-                        focus.set_row(place, target);
-                        card.element_ref(&target)
-                    } else {
-                        card
+                    if at == 0 {
+                        focus.set_row(place, me);
                     }
+                    card
                 }))),
             )
             // Up and down to the rows around; right on the last person stays there.
-            .when(is_tv(), move |v| v.capture_keys(tv_focus::row_capture(move || focused.get() + 1 >= count)).on_key_down(tv_focus::row_keys(focus, place))),
+            .capture_keys(tv_focus::row_capture(move || focused.get() + 1 >= count))
+            .on_key_down(tv_focus::row_keys(focus, place)),
     )
 }

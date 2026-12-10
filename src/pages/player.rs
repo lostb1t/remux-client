@@ -26,7 +26,7 @@ use crate::player::api::{self as player_api, Stage};
 use crate::player::engine::StreamKind;
 use crate::player::reporter::Reporter;
 use crate::player::stream::{self, ResolvedStream, SegmentKind};
-use crate::ui::{self, tokens::{is_tv, motion, scrim, track}};
+use crate::ui::{self, Apply, tokens::{is_tv, motion, scrim, track}};
 
 /// The web's volume, kept from one video to the next (Remux remembered it).
 #[derive(Clone, Copy, PartialEq)]
@@ -103,7 +103,7 @@ fn stop() {
     // The remote goes back to where playing started: the play button of the page over the
     // place, or of the place's first page (`Scope::top` is the page made last: on Home that is
     // another place's).
-    if is_tv() && !crate::tv_focus::back_from_player() {
+    if crate::ui::tokens::keys_now() && !crate::tv_focus::back_from_player() {
         if crate::nav::can_go_back() {
             crate::tv_focus::Scope::top().to_play();
         } else {
@@ -112,7 +112,7 @@ fn stop() {
     }
 }
 
-/// Whether the player takes Remux's keys (space, k, j, l, the arrows, m, f, n, c, the digits):
+/// Whether the player takes Remux's keys (space, k, j, l, m, f, n, c, the digits):
 /// in a browser and on a desktop, which have a keyboard (a TV's remote has keys of its own).
 fn has_keyboard() -> bool {
     cfg!(any(target_arch = "wasm32", target_os = "macos", target_os = "windows", target_os = "linux"))
@@ -148,7 +148,7 @@ const LIVE_STILL_MS: f64 = 15_000.0;
 pub fn player_host() -> impl IntoElement {
     let playing = global::<Playing>();
     // Back closes the player, before anything under it.
-    on_back_press(move || {
+    crate::back::on_back(move || {
         if playing.with_untracked(|playing| playing.0.is_none()) {
             return false;
         }
@@ -447,7 +447,7 @@ fn playback(
     let show_controls = move || {
         let was = controls.get_untracked();
         controls.set(true);
-        if !was && is_tv() {
+        if !was && crate::ui::tokens::keys_now() {
             at.set((1, 1));
             on_corner.set(false);
             set_timeout(Duration::from_millis(60), move || play_button.focus());
@@ -790,7 +790,8 @@ fn playback(
         });
     }
 
-    // The keyboard of the web (Remux's keys).
+    // A keyboard's own keys (Remux's), on the web and a desktop; the arrows and OK are the
+    // remote's, on every device (below).
     let next_for_key = next;
     let subtitle_cycle = subtitle_tracks.iter().filter(|(_, _, burned)| !burned).map(|(index, _, _)| *index).collect::<Vec<_>>();
     let web_key = {
@@ -800,10 +801,6 @@ fn playback(
                 " " | "k" | "K" => toggle(),
                 "j" | "J" => seek_by(-10.0),
                 "l" | "L" => seek_by(10.0),
-                "ArrowLeft" => seek_by(-5.0),
-                "ArrowRight" => seek_by(5.0),
-                "ArrowUp" => volume.update(|volume| *volume = (*volume + 0.05).min(1.0)),
-                "ArrowDown" => volume.update(|volume| *volume = (*volume - 0.05).max(0.0)),
                 "m" | "M" => muted.update(|muted| *muted = !*muted),
                 "n" | "N" => {
                     if let Some(episode) = untracked(|| next_for_key.get()).flatten() {
@@ -847,23 +844,23 @@ fn playback(
         }
     };
 
-    // The remote's keys (and the web's) come to the player, not to the page under it.
-    if is_tv() || has_keyboard() {
-        set_timeout(Duration::from_millis(100), move || root.focus());
-    }
+    // The keys (a remote's, a keyboard's) come to the player, not to the page under it.
+    set_timeout(Duration::from_millis(100), move || root.focus());
     view()
         .element_ref(&root)
         // For the tests: a press on the picture.
         .test_id("player")
         .flex_1()
         .bg(theme().background)
-        .focusable(is_tv() || has_keyboard())
-        // A TV with the controls hidden: OK plays and pauses, left and right go 10 seconds (a
-        // channel: to the one before or after), up and down show the controls or go to the
-        // corner. With the controls showing the remote goes between them, as Android finds them.
-        .when(is_tv(), {
+        .focusable(true)
+        // The arrows and OK, on every device (a remote's, a keyboard's): with the controls hidden
+        // OK plays and pauses, left and right go 10 seconds (a channel: to the one before or
+        // after), up and down show the controls or go to the corner. With the controls showing
+        // the keys go between them (Remux's rows). Other keys are a keyboard's (`web_key`).
+        .apply({
             let toggle = toggle.clone();
             let request = request.clone();
+            let web_key = web_key.clone();
             move |v| {
                 // The rows of the controls, for the remote: what is in each, and what OK does there.
                 type Action = Rc<dyn Fn()>;
@@ -914,9 +911,15 @@ fn playback(
                         }
                     }
                 };
-                v.capture_keys(crate::tv_focus::capture(&["left", "right", "up", "down", "enter"]))
+                v.capture_keys(crate::tv_focus::capture(&["left", "right", "up", "down", "enter", "escape"]))
                 .on_key_down(move |event: &KeyEvent| {
                     let key = event.key.as_ref();
+                    // Escape closes the player (taken here: on Linux the shell would take it as
+                    // back too, `back::escape`).
+                    if key == "Escape" {
+                        stop();
+                        return;
+                    }
                     // On the corner: OK is its own; any other key leaves it.
                     if on_corner.get_untracked() {
                         on_corner.set(false);
@@ -940,7 +943,13 @@ fn playback(
                                 on_corner.set(true);
                                 corner_button.focus();
                             }
-                            _ => show_controls(),
+                            "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown" | "Enter" => show_controls(),
+                            // A keyboard's own keys (space, k, m, f, the digits, Escape).
+                            key => {
+                                if !(has_keyboard() && web_key(key)) {
+                                    show_controls();
+                                }
+                            }
                         }
                         return;
                     }
@@ -967,16 +976,13 @@ fn playback(
                                 action();
                             }
                         }
-                        _ => {}
+                        "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown" | "Enter" => {}
+                        key => {
+                            if has_keyboard() {
+                                web_key(key);
+                            }
+                        }
                     }
-                })
-            }
-        })
-        .when(!is_tv() && has_keyboard(), {
-            let web_key = web_key.clone();
-            move |v| {
-                v.on_key_down(move |event: &KeyEvent| {
-                    web_key(event.key.as_ref());
                 })
             }
         })
