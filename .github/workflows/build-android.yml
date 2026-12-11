@@ -7,6 +7,10 @@ name: Build Android
 on:
   workflow_call:
     inputs:
+      version:
+        description: The version to build as, such as 0.2.0 (empty is nsh.json's).
+        type: string
+        default: ""
       emulator:
         type: boolean
         default: false
@@ -26,6 +30,11 @@ jobs:
         with:
           # The number of commits is the build number.
           fetch-depth: 0
+
+      - name: Set the version
+        uses: ./.github/actions/set-version
+        with:
+          version: ${{ inputs.version }}
 
       - name: Set up Java
         uses: actions/setup-java@v4

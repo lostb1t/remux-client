@@ -5,6 +5,11 @@ name: Build iOS
 # web's for now (PLAN.md): on iOS the app shows everything but plays nothing yet.
 on:
   workflow_call:
+    inputs:
+      version:
+        description: The version to build as, such as 0.2.0 (empty is nsh.json's).
+        type: string
+        default: ""
   workflow_dispatch:
 
 jobs:
@@ -15,6 +20,11 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      - name: Set the version
+        uses: ./.github/actions/set-version
+        with:
+          version: ${{ inputs.version }}
 
       - name: Set up NSH
         uses: ./.github/actions/setup-nsh

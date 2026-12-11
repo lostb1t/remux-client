@@ -9,6 +9,10 @@ name: Build Desktop
 on:
   workflow_call:
     inputs:
+      version:
+        description: The version to build as, such as 0.2.0 (empty is nsh.json's).
+        type: string
+        default: ""
       only:
         description: One of macos, windows, linux (empty is all three).
         type: string
@@ -46,6 +50,11 @@ jobs:
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
+
+      - name: Set the version
+        uses: ./.github/actions/set-version
+        with:
+          version: ${{ inputs.version }}
 
       - name: Set up NSH
         uses: ./.github/actions/setup-nsh
@@ -160,7 +169,8 @@ jobs:
           # The libraries libmpv links, for dpkg-shlibdeps to name their packages.
           sudo apt-get install -y -qq dpkg-dev flatpak flatpak-builder libasound2t64 libpulse0 libegl1 libdrm2
           app=$(find out -mindepth 1 -maxdepth 1 -type d | head -1)
-          version="$(jq -r .version nsh.json)+git${GITHUB_SHA::7}"
+          # A release's version as it is; a nightly's with its commit.
+          version="${REMUX_VERSION:-$(jq -r .version nsh.json)+git${GITHUB_SHA::7}}"
           scripts/package-linux.sh deb "$app" dist "$version"
           scripts/package-linux.sh appimage "$app" dist "$version"
           scripts/package-linux.sh flatpak "$app" dist "$version"

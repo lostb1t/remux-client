@@ -7,9 +7,17 @@ name: Build Android bundle
 on:
   workflow_call:
     inputs:
+      version:
+        description: The version to build as, such as 0.2.0 (empty is nsh.json's).
+        type: string
+        default: ""
       track:
         type: string
         default: none
+      notes:
+        description: What is new, for Play (at most 500 characters); empty sends none.
+        type: string
+        default: ""
       draft:
         type: boolean
         default: false
@@ -36,6 +44,11 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      - name: Set the version
+        uses: ./.github/actions/set-version
+        with:
+          version: ${{ inputs.version }}
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -110,6 +123,7 @@ jobs:
           NSH_PLAY_CREDENTIALS: ${{ runner.temp }}/play.json
           TRACK: ${{ inputs.track }}
           DRAFT: ${{ inputs.draft }}
+          NOTES: ${{ inputs.notes }}
         run: |
           set -euo pipefail
           if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ]; then
@@ -117,6 +131,11 @@ jobs:
             exit 1
           fi
           printf '%s' "$PLAY_SERVICE_ACCOUNT_JSON" > "$NSH_PLAY_CREDENTIALS"
+          # What is new in this release, which Play shows under the version (`store/<locale>/`).
+          if [ -n "$NOTES" ]; then
+            mkdir -p store/en-US
+            printf '%s\n' "$NOTES" > store/en-US/release_notes.txt
+          fi
           nsh publish doctor android || echo "::warning::nsh publish doctor found problems (above); uploading anyway."
           args=(--track "$TRACK")
           [ "$DRAFT" = "true" ] && args+=(--draft)

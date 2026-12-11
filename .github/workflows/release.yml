@@ -1,0 +1,207 @@
+name: Release
+
+# A release with a version, started by hand from the Actions tab ("Run workflow") on main, or with
+#   gh workflow run release.yml -f version=0.2.0 -f notes="What is new"
+# The version is the tag's (`v0.2.0`), made here: nothing in the repository is changed for it. Every
+# platform is built as that version (nsh.json's `version`, which the stores and installers show);
+# the version code stays the number of commits, which only grows. The release on GitHub is a
+# pre-release while the builds run, and the latest release once all of them are on it. The Android
+# bundle goes to Google Play (`play`) at the same time.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version, such as 0.2.0 (higher than the last release's)
+        type: string
+        required: true
+      notes:
+        description: What is new, for Google Play and at the top of the release (at most 500 characters)
+        type: string
+        default: ''
+      play:
+        description: The Google Play track the Android app goes to (none uploads nothing)
+        type: choice
+        options: [production, beta, alpha, internal, none]
+        default: production
+      ios:
+        description: Also build the iOS app (no player yet)
+        type: boolean
+        default: false
+
+permissions:
+  actions: read
+  contents: write
+
+# One release at a time.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  # The version checked, and the release made (a pre-release until every platform is on it), with
+  # the notes and the commits since the last release.
+  meta:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.check.outputs.tag }}
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check the version
+        id: check
+        env:
+          VERSION: ${{ inputs.version }}
+          NOTES: ${{ inputs.notes }}
+          REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          if [ "$REF" != "refs/heads/main" ]; then
+            echo "::error::A release is made from main, not $REF."; exit 1
+          fi
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::The version is three numbers, such as 0.2.0: not '$VERSION'."; exit 1
+          fi
+          tag="v$VERSION"
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            echo "::error::$tag is there already."; exit 1
+          fi
+          last=$(git tag -l 'v[0-9]*' | sort -V | tail -1)
+          if [ -n "$last" ] && [ "$(printf '%s\n' "$last" "$tag" | sort -V | tail -1)" != "$tag" ]; then
+            echo "::error::$tag is not higher than the last release, $last."; exit 1
+          fi
+          if [ "${#NOTES}" -gt 500 ]; then
+            echo "::error::Google Play takes at most 500 characters of notes: these are ${#NOTES}."; exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "last=$last" >> "$GITHUB_OUTPUT"
+
+      - name: Make the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.check.outputs.tag }}
+          LAST: ${{ steps.check.outputs.last }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          set -euo pipefail
+          {
+            if [ -n "$NOTES" ]; then printf '%s\n\n' "$NOTES"; fi
+            if [ -n "$LAST" ]; then
+              echo "## Changes since $LAST"
+              range="$LAST..$GITHUB_SHA"
+            else
+              echo "## Changes"
+              range="$GITHUB_SHA"
+            fi
+            echo
+            git log --no-merges --format='- %s (%h)' "$range"
+          } > notes.md
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "Remux ${TAG#v}" \
+            --notes-file notes.md --prerelease --latest=false
+          echo "Release $TAG made (a pre-release until every platform is on it)" >> "$GITHUB_STEP_SUMMARY"
+
+  android:
+    needs: meta
+    uses: ./.github/workflows/build-android.yml
+    with:
+      version: ${{ inputs.version }}
+    secrets: inherit
+
+  play:
+    needs: meta
+    if: ${{ inputs.play != 'none' }}
+    uses: ./.github/workflows/build-android-aab.yml
+    with:
+      version: ${{ inputs.version }}
+      track: ${{ inputs.play }}
+      notes: ${{ inputs.notes }}
+    secrets: inherit
+
+  ios:
+    needs: meta
+    if: ${{ inputs.ios }}
+    uses: ./.github/workflows/build-ios.yml
+    with:
+      version: ${{ inputs.version }}
+
+  desktop:
+    needs: meta
+    uses: ./.github/workflows/build-desktop.yml
+    with:
+      version: ${{ inputs.version }}
+
+  web-zip:
+    needs: meta
+    uses: ./.github/workflows/build-web.yml
+    with:
+      version: ${{ inputs.version }}
+      base_path: remux
+      suffix: -remux
+
+  publish-android:
+    needs: [meta, android]
+    uses: ./.github/workflows/publish-release.yml
+    with:
+      tag: ${{ needs.meta.outputs.tag }}
+      artifact: android-apk
+      platform: android
+      label: ${{ inputs.version }}
+
+  publish-ios:
+    needs: [meta, ios]
+    uses: ./.github/workflows/publish-release.yml
+    with:
+      tag: ${{ needs.meta.outputs.tag }}
+      artifact: ios-ipa
+      platform: ios
+      label: ${{ inputs.version }}
+
+  publish-web:
+    needs: [meta, web-zip]
+    uses: ./.github/workflows/publish-release.yml
+    with:
+      tag: ${{ needs.meta.outputs.tag }}
+      artifact: web-zip-remux
+      platform: web
+      label: ${{ inputs.version }}
+
+  # Each platform by itself: one that failed leaves the others on the release.
+  publish-desktop:
+    needs: [meta, desktop]
+    if: ${{ !cancelled() && needs.meta.result == 'success' && needs.desktop.result != 'skipped' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos, windows, linux]
+    uses: ./.github/workflows/publish-release.yml
+    with:
+      tag: ${{ needs.meta.outputs.tag }}
+      artifact: desktop-${{ matrix.os }}
+      platform: ${{ matrix.os }}
+      label: ${{ inputs.version }}
+
+  # Once every platform is on it (and on Play), the release is the latest one; otherwise it stays a
+  # pre-release, and this fails, to say so.
+  finish:
+    needs: [meta, android, ios, desktop, web-zip, play, publish-android, publish-ios, publish-web, publish-desktop]
+    if: ${{ !cancelled() && needs.meta.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Make it the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ needs.meta.outputs.tag }}
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          failed=$(echo "$RESULTS" | jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped") | "\(.key): \(.value.result)"')
+          if [ -n "$failed" ]; then
+            echo "::error::Not every platform made it, so $TAG stays a pre-release:"
+            echo "$failed"
+            exit 1
+          fi
+          gh release edit "$TAG" -R "$REPO" --prerelease=false --latest
+          echo "$TAG is the latest release." >> "$GITHUB_STEP_SUMMARY"

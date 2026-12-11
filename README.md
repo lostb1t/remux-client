@@ -73,9 +73,10 @@ It is a test build of an app that is being made: expect rough edges.
 
 ## Get it
 
-Every build is a pre-release under [Releases](../../releases); the newest is on top. The files say
-the platform and the commit they were made from: `remux-android-<commit>.apk`,
-`remux-web-<commit>.zip`.
+Under [Releases](../../releases) are versions (`v0.2.0`, marked Latest; the files say the platform
+and the version: `remux-android-0.2.0.apk`) and, between them, nightly builds (pre-releases; the
+files say the commit they were made from: `remux-android-<commit>.apk`, `remux-web-<commit>.zip`).
+On Android, Google Play has the versions too.
 
 | Platform | Where to get it |
 | --- | --- |
@@ -166,3 +167,9 @@ not in git) and fill in a server and a token. Without it the app starts at its l
 `PLAN.md` has what is done and what is left, `DESIGN.md` the design decisions. The end-to-end tests
 (Maestro, on an Android TV emulator) are in `e2e/`; the workflows in `.github/workflows` build every
 platform and publish the nightly builds here.
+
+A version is released by the **Release** workflow (Actions → Release → Run workflow, on main): it
+takes the version (`0.2.0`, higher than the last) and what is new, makes the tag `v0.2.0`, builds
+every platform as that version, puts them on the release and the Android app on Google Play. The
+version is the tag's, so nothing is committed for it; Android's version code is the number of
+commits.

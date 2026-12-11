@@ -3,7 +3,7 @@ name: Publish Release
 # Puts the build of one platform on a pre-release of this repository (with the workflow's own
 # token: the code and the releases are in one repository now). The release is one for all the
 # platforms: each only replaces its own files, `remux-<platform>-…`, and leaves the others as they
-# are. Called by the nightly workflow.
+# are. Called by the nightly and the release workflows (a release's is made by its workflow first).
 on:
   workflow_call:
     inputs:
@@ -19,6 +19,10 @@ on:
         description: What the platform is called in the names of the files (android, ios, ...).
         type: string
         required: true
+      label:
+        description: What follows the platform in the names of the files (a release's version); empty is the commit.
+        type: string
+        default: ""
 
 # One build of a platform at a time. Platforms publish side by side; the one that comes second
 # finds the release made by the first.
@@ -44,9 +48,10 @@ jobs:
           REPO: ${{ github.repository }}
           TAG: ${{ inputs.tag }}
           PLATFORM: ${{ inputs.platform }}
+          LABEL: ${{ inputs.label }}
         run: |
           set -euo pipefail
-          commit="${GITHUB_SHA::7}"
+          commit="${LABEL:-${GITHUB_SHA::7}}"
 
           # The names say which platform and which commit; the files are what the build made.
           mkdir upload

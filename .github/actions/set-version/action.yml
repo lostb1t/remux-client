@@ -1,0 +1,23 @@
+name: Set the version
+description: >
+  The version a release is built as (`0.2.0`): written into nsh.json (the version the stores and the
+  installers show) and REMUX_VERSION (the one the app tells the server). Empty leaves both as they
+  are (nsh.json's, for a nightly).
+inputs:
+  version:
+    description: The version, such as 0.2.0; empty is nsh.json's own.
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - if: ${{ inputs.version != '' }}
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        jq --arg v "$VERSION" '.version = $v' nsh.json > nsh.json.new
+        mv nsh.json.new nsh.json
+        echo "REMUX_VERSION=$VERSION" >> "$GITHUB_ENV"
+        echo "Building as version $VERSION"
