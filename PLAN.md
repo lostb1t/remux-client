@@ -54,6 +54,15 @@ allow the page's origin (CORS). Each page has an address (`#/discover/title/movi
 `address.rs`): the browser's back and forward go through the pages, and a reload or a shared link
 opens the page.
 
+**Downloads** (issue #6). On an Android phone or tablet (not a TV): Download in a title's menu (and
+a season's episodes), through Android's DownloadManager (`Downloads.java`, `src/downloads`): the
+file as it is, its text subtitles as WebVTT, a picture, and the item, under the app's own folder;
+Wi-Fi only unless Settings → Playback says otherwise. Media → Downloads lists them with how far
+they are. A download plays from the device, online too; started without the server, the app shows
+the downloads (`pages/offline.rs`), and where they were left is told to the server once it's back.
+On the web, Download file is the server's own Download, which the browser saves. Only where the
+server lets the user download.
+
 **Tests and CI.** `e2e/` has Maestro flows for a TV (`e2e/tv`) and a phone (`e2e/phone`), and
 `tests/web.test.tsx` tests the web app in a browser (`nsh test --target web`, a desktop's and a
 phone's size); all sign in at the login page against the test server and play The Matrix.

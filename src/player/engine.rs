@@ -2,7 +2,7 @@
 //! engine itself is NSH's `video` element, `pages/player.rs`).
 
 /// How a stream reaches the player.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum StreamKind {
     /// The file itself, as one request.
     Direct,
@@ -12,7 +12,7 @@ pub enum StreamKind {
 
 /// A subtitle of a version: a text one the server delivers as WebVTT, or a picture one (such as
 /// PGS), which the server has to burn into the video, so that picking it asks for another stream.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SubtitleTrack {
     /// The stream's index in its source.
     pub index: i64,

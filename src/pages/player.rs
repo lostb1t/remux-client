@@ -178,6 +178,14 @@ fn player(request: Request) -> impl IntoElement {
         let asked = asked.clone();
         async move {
             let server = untracked(crate::cast::playback_server).unwrap_or_else(server);
+            // Downloaded: the file on the device, also online (not to a Chromecast, which can't
+            // reach it, nor after the player failed on it).
+            if device.is_none() && !asked.transcode {
+                if let Some((item, mut local)) = crate::downloads::playable(item_id) {
+                    local.audio = asked.audio.or(local.audio);
+                    return Ok::<_, String>((item, Rc::new(local), device, server));
+                }
+            }
             let item = server.media_details(item_id).await.map_err(|error| error.to_string())?.ok_or("not found")?;
             // The version chosen (a version's id is its file's, the same to every session); else
             // the server's first.

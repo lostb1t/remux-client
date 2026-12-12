@@ -60,6 +60,10 @@ pub fn favorites_tint() -> AdaptiveColor {
 pub fn playlists_tint() -> AdaptiveColor {
     color("playlists-tint")
 }
+/// The tint of the Downloads banner.
+pub fn downloads_tint() -> AdaptiveColor {
+    color("downloads-tint")
+}
 /// What is on now: a programme's progress.
 pub fn live() -> AdaptiveColor {
     color("live")

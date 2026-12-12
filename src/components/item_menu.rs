@@ -124,6 +124,8 @@ fn choices(media: Media, open: Signal<bool>, picking: Signal<bool>, first: Eleme
     if matches!(media.media_type, MediaType::Movie | MediaType::Episode) {
         rows.push(ui::menu_row(Some(Phosphor::ListPlus), "Add to playlist", true, move || picking.set(true)));
     }
+    let downloadable = matches!(media.media_type, MediaType::Movie | MediaType::Episode);
+    let download_rows = (downloadable && (crate::downloads::available() || cfg!(target_arch = "wasm32"))).then(|| download_rows(media.clone(), open));
     if let (MediaType::Episode, Some(series)) = (&media.media_type, media.series_id) {
         let name = media.series_name.clone().unwrap_or_default();
         rows.push(ui::menu_row(Some(Phosphor::Television), "Go to show", true, move || {
@@ -135,6 +137,7 @@ fn choices(media: Media, open: Signal<bool>, picking: Signal<bool>, first: Eleme
     view()
         .gap_4()
         .child(ui::menu_group(rows))
+        .child(download_rows)
         // Only a Remux server has a watchlist.
         .child(when(
             move || remux.get().unwrap_or(false),
@@ -148,6 +151,86 @@ fn choices(media: Media, open: Signal<bool>, picking: Signal<bool>, first: Eleme
                 )])
             },
         ))
+}
+
+/// Downloading `media`, where the server lets the user: on a phone to watch it without a
+/// connection (and its season, for an episode), or taking the download away again; on the web the
+/// file itself, saved by the browser.
+fn download_rows(media: Media, open: Signal<bool>) -> impl IntoElement {
+    let allowed = resource(|| Some(()), |(), _| async { Ok::<_, String>(server().can_download().await) });
+    let error = signal(None::<String>);
+    when(
+        move || allowed.get().unwrap_or(false),
+        move || {
+            let media = media.clone();
+            let id = media.id;
+            // Made again when the download starts, finishes or goes; how far it is changes the
+            // row's text only.
+            let stage = computed(move || crate::downloads::of(id).map(|download| std::mem::discriminant(&download.state)));
+            view()
+                .gap_3()
+                .child(dynamic(move || {
+                    stage.get();
+                    let media = media.clone();
+                    untracked(|| ui::menu_group(download_choices(media, error, open)).into_element())
+                }))
+                .child(dynamic(move || match error.get() {
+                    Some(message) => ui::menu_note(message).into_element(),
+                    None => view().into_element(),
+                }))
+        },
+    )
+}
+
+fn download_choices(media: Media, error: Signal<Option<String>>, close: Signal<bool>) -> Vec<AnyElement> {
+    let id = media.id;
+    // The web: the server's Download, which the browser saves.
+    if cfg!(target_arch = "wasm32") {
+        return vec![ui::menu_row(Some(Phosphor::DownloadSimple), "Download file", false, move || {
+            let _ = open_url(server().download_url(id).to_string());
+        })];
+    }
+    use crate::downloads::State;
+    let mut rows = Vec::new();
+    match crate::downloads::of(id) {
+        None | Some(crate::downloads::Download { state: State::Failed(_), .. }) => {
+            // The version first, as Play asks it.
+            let media = media.clone();
+            rows.push(ui::menu_row(Some(Phosphor::DownloadSimple), "Download", false, move || {
+                close.set(false);
+                crate::components::download_with_choice(media.clone());
+            }));
+        }
+        Some(download) if download.state == State::Done => {
+            rows.push(ui::menu_row(Some(Phosphor::Trash), format!("Remove download ({})", download.status()), false, move || crate::downloads::remove(id)));
+        }
+        Some(_) => {
+            // How far it is, as it comes.
+            rows.push(ui::menu_row(
+                Some(Phosphor::XCircle),
+                move || SharedString::from(match crate::downloads::of(id) {
+                    Some(download) => format!("Cancel download · {}", download.status()),
+                    None => "Cancel download".to_owned(),
+                }),
+                false,
+                move || crate::downloads::remove(id),
+            ));
+        }
+    }
+    if let (MediaType::Episode, Some(season)) = (&media.media_type, media.season_id) {
+        let label = media.season_number.map_or("Download season".to_owned(), |number| format!("Download season {number}"));
+        rows.push(ui::menu_row(Some(Phosphor::Stack), label, false, move || {
+            error.set(None);
+            crate::account::spawn_for_app(async move {
+                match crate::downloads::start_season(server(), season).await {
+                    Ok(0) => error.set(Some("Every episode of the season is downloaded already.".into())),
+                    Ok(started) => error.set(Some(format!("Downloading {started} {}.", if started == 1 { "episode" } else { "episodes" }))),
+                    Err(why) => error.set(Some(format!("Could not download the season: {why}"))),
+                }
+            });
+        }));
+    }
+    rows
 }
 
 /// The user's playlists to add `media` to, and a new one (Remux's `PlaylistPicker`).

@@ -10,7 +10,7 @@ use crate::media::{Media, MediaSource};
 use crate::sdks::{self, MediaSegmentType, MediaStreamType, PlayMethod};
 use crate::server::JellyfinServer;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SegmentKind {
     Intro,
     Recap,
@@ -32,14 +32,14 @@ impl SegmentKind {
 }
 
 /// A stretch of the video the viewer can jump over.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Segment {
     pub kind: SegmentKind,
     pub start_ms: f64,
     pub end_ms: f64,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AudioTrack {
     /// The stream's index in its source.
     pub index: i64,
@@ -49,8 +49,8 @@ pub struct AudioTrack {
     pub codec: String,
 }
 
-/// Everything needed to play one version of an item.
-#[derive(Clone, Debug, PartialEq)]
+/// Everything needed to play one version of an item (kept with a download, `downloads`).
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ResolvedStream {
     pub item_id: Uuid,
     pub source_id: Uuid,
@@ -69,7 +69,8 @@ pub struct ResolvedStream {
     /// device's Dolby Vision decoder, tunneled, where it has one (`ExoView.load`).
     pub dolby_vision: bool,
     /// The container of the version as the server names it: an HLS source (a live channel's
-    /// playlist) played as it is is `hls`.
+    /// playlist) played as it is is `hls`. Not kept with a download, which is a file.
+    #[serde(skip)]
     pub container: Option<sdks::VideoContainer>,
 }
 

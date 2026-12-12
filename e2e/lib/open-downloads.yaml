@@ -1,0 +1,20 @@
+# Opens Media → Downloads on a phone and waits for The Matrix in it (the download flows').
+appId: com.github.remux
+---
+- tapOn:
+    id: tab-media
+- waitForAnimationToEnd:
+    timeout: 2000
+- extendedWaitUntil:
+    visible: Favorites
+    timeout: 15000
+# The banner can be under the tab bar: up to the middle first.
+- scrollUntilVisible:
+    element: Downloads
+    direction: DOWN
+    centerElement: true
+    timeout: 15000
+- tapOn: Downloads
+- extendedWaitUntil:
+    visible: Remove The Matrix
+    timeout: 60000

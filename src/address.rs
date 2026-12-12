@@ -179,6 +179,7 @@ pub fn format(place: Place, routes: &[Route]) -> String {
             Route::LiveChannels => "channels".into(),
             Route::LiveGuide => "guide".into(),
             Route::Favorites => "favorites".into(),
+            Route::Downloads => "downloads".into(),
         });
     }
     format!("#/{}", parts.join("/"))
@@ -227,6 +228,7 @@ fn routes<'a>(mut parts: impl Iterator<Item = &'a str>) -> Vec<Route> {
             "channels" => Some(Route::LiveChannels),
             "guide" => Some(Route::LiveGuide),
             "favorites" => Some(Route::Favorites),
+            "downloads" => Some(Route::Downloads),
             _ => None,
         };
         match route {

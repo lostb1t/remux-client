@@ -21,6 +21,7 @@ import androidx.media3.common.Tracks;
 import androidx.media3.common.VideoSize;
 import androidx.media3.common.text.Cue;
 import androidx.media3.common.text.CueGroup;
+import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
@@ -120,7 +121,8 @@ public final class ExoView extends FrameLayout {
                 .setRenderersFactory(renderers(context, passthrough)
                         .setEnableDecoderFallback(true)
                         .setMediaCodecSelector(ExoView::decoders))
-                .setMediaSourceFactory(new DefaultMediaSourceFactory(context).setDataSourceFactory(http))
+                // Over HTTP from the server, and a file of the device: a download (`Downloads`).
+                .setMediaSourceFactory(new DefaultMediaSourceFactory(context).setDataSourceFactory(new DefaultDataSource.Factory(context, http)))
                 .build();
         created.addListener(new Player.Listener() {
             @Override

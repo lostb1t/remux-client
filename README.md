@@ -76,11 +76,12 @@ It is a test build of an app that is being made: expect rough edges.
 Under [Releases](../../releases) are versions (`v0.2.0`, marked Latest; the files say the platform
 and the version: `remux-android-0.2.0.apk`) and, between them, nightly builds (pre-releases; the
 files say the commit they were made from: `remux-android-<commit>.apk`, `remux-web-<commit>.zip`).
-On Android, Google Play has the versions too.
+On Android, [Google Play](https://play.google.com/store/apps/details?id=com.github.remux) has the
+versions too.
 
 | Platform | Where to get it |
 | --- | --- |
-| Android (phone and TV) | [Releases](../../releases), kept up to date with Obtainium (below) |
+| Android (phone and TV) | [Google Play](https://play.google.com/store/apps/details?id=com.github.remux), or [Releases](../../releases) kept up to date with Obtainium (below) |
 | Web | Hosted at <https://app.remux.media>, as a Docker image, or as a zip (below) |
 | macOS | [Releases](../../releases): `remux-macos-<commit>.dmg` (not notarized: the first time, right-click the app and choose Open) |
 | Linux | [Releases](../../releases): `remux-linux-<commit>` as `.deb`, `.AppImage`, `.flatpak` or `.tar.gz` (mpv comes with each; see below for which one) |
@@ -97,8 +98,10 @@ correctly. If your server runs over HTTP, host the app yourself.
 
 ## Android, and keeping it up to date
 
-Use [Obtainium](https://github.com/ImranR98/Obtainium), which installs the app and updates it as
-new builds come out:
+The simplest is [Google Play](https://play.google.com/store/apps/details?id=com.github.remux): it
+has the versions, and updates the app itself. For the nightly builds, use
+[Obtainium](https://github.com/ImranR98/Obtainium), which installs the app and updates it as new
+builds come out:
 
 1. Install Obtainium.
 2. Add an app, with this address: `https://github.com/lostb1t/remux-client`

@@ -1,0 +1,498 @@
+//! Films and episodes downloaded to the device, to watch without the server (issue #6): the file
+//! as it is (the version the player would play), its text subtitles as WebVTT files, a picture,
+//! and the item as the server described it, so that it shows and plays with no connection.
+//!
+//! On Android the file comes through Android's DownloadManager (`Downloads.java`, the native
+//! component `remux.downloads`), which goes on while the app is closed and waits for Wi-Fi; the
+//! rest the app fetches itself. What is downloaded is kept in NSH's storage (`remux_downloads`).
+//! A download plays from the device also while online. Where it was left, when the server could
+//! not be told (offline), is kept and told once it can be ([`sync`]).
+//!
+//! Not on a TV (little storage, always on the network) and not on the web, which has the server's
+//! own Download instead (the item menu).
+
+#[cfg(target_os = "android")]
+pub mod android;
+
+use std::cell::Cell;
+use std::sync::{Arc, OnceLock};
+
+use anyhow::{anyhow, Result};
+use nsh_core::prelude::*;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::media::{ImageType, Media, MediaType};
+use crate::player::engine::StreamKind;
+use crate::player::stream::ResolvedStream;
+use crate::sdks::{self, PlayMethod};
+use crate::server::JellyfinServer;
+use crate::session::store;
+
+const KEY: &str = "remux_downloads";
+
+/// How far a download is.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub enum State {
+    /// Asked for; the DownloadManager has not started it yet.
+    Queued,
+    /// Waiting: for Wi-Fi, for a connection (why).
+    Waiting(String),
+    Running,
+    Done,
+    Failed(String),
+}
+
+/// One downloaded film or episode.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Download {
+    /// The item's.
+    pub id: Uuid,
+    /// The account it was downloaded with: where it was left is told to that one.
+    pub user_id: Uuid,
+    /// The item as the server described it (`BaseItemDto`), which [`Download::media`] reads.
+    pub item: serde_json::Value,
+    /// What the player plays: the file and the subtitles on the device.
+    pub stream: ResolvedStream,
+    /// The folder of its files.
+    pub folder: String,
+    /// The picture of it on the device (a poster, an episode's still), if one came.
+    pub picture: Option<String>,
+    /// The DownloadManager's id of the file; -1 until it has one.
+    pub job: i64,
+    pub state: State,
+    pub bytes: u64,
+    pub total: u64,
+    pub added_ms: f64,
+    /// Where it was left (ms) while the server could not be told.
+    pub unsent: Option<f64>,
+}
+
+impl Download {
+    /// The item, as the app has it.
+    pub fn media(&self) -> Option<Media> {
+        let item: sdks::BaseItemDto = serde_json::from_value(self.item.clone()).ok()?;
+        Media::try_from(item).ok()
+    }
+
+    /// The video file.
+    fn file(&self) -> String {
+        format!("{}/video", self.folder)
+    }
+
+    /// How far it is, in words: "1.2 GB", "42% of 1.2 GB", "Waiting for Wi-Fi".
+    pub fn status(&self) -> String {
+        match &self.state {
+            State::Queued => "Waiting to start".into(),
+            State::Waiting(why) => why.clone(),
+            State::Running if self.total > 0 => {
+                format!("{}% of {}", self.bytes * 100 / self.total, size(self.total))
+            }
+            State::Running => format!("{} so far", size(self.bytes)),
+            State::Done => size(self.total.max(self.bytes)),
+            State::Failed(why) => format!("Failed: {why}"),
+        }
+    }
+
+    /// 0 to 1 while it is coming.
+    pub fn fraction(&self) -> Option<f32> {
+        matches!(self.state, State::Running | State::Waiting(_)).then(|| if self.total > 0 { self.bytes as f32 / self.total as f32 } else { 0.0 })
+    }
+}
+
+/// "1.2 GB", "340 MB".
+pub fn size(bytes: u64) -> String {
+    let gb = bytes as f64 / 1e9;
+    if gb >= 1.0 { format!("{gb:.1} GB") } else { format!("{:.0} MB", bytes as f64 / 1e6) }
+}
+
+#[derive(Clone, Default, PartialEq)]
+struct List(Vec<Download>);
+
+thread_local! {
+    static LOADED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// The folder downloads go to, which Android names (`Downloads.dir`); unset elsewhere.
+static DIR: OnceLock<String> = OnceLock::new();
+
+/// Set by the Android component as it starts.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub fn set_dir(dir: String) {
+    if !dir.is_empty() {
+        let _ = DIR.set(dir);
+    }
+}
+
+/// Whether this device downloads: a phone or tablet on Android (not a TV).
+pub fn available() -> bool {
+    cfg!(target_os = "android") && !crate::ui::tokens::is_tv()
+}
+
+/// The list, read from storage the first time.
+fn list() -> Signal<List> {
+    let list = global::<List>();
+    if !LOADED.with(|loaded| loaded.replace(true)) {
+        let kept: Vec<Download> = store::get(KEY).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+        list.set(List(kept));
+    }
+    list
+}
+
+fn save(downloads: &[Download]) {
+    match serde_json::to_string(downloads) {
+        Ok(text) => store::set(KEY, &text),
+        Err(error) => log::error!("could not keep the downloads: {error}"),
+    }
+}
+
+/// Changes the list, and keeps it.
+fn change(f: impl FnOnce(&mut Vec<Download>)) {
+    let list = list();
+    let mut downloads = list.with_untracked(|list| list.0.clone());
+    f(&mut downloads);
+    save(&downloads);
+    list.set(List(downloads));
+}
+
+/// Every download, the newest first (tracked).
+pub fn all() -> Vec<Download> {
+    let mut downloads = list().with(|list| list.0.clone());
+    downloads.sort_by(|a, b| b.added_ms.total_cmp(&a.added_ms));
+    downloads
+}
+
+/// Whether anything is downloaded (or coming), untracked: for the offline start.
+pub fn any() -> bool {
+    list().with_untracked(|list| !list.0.is_empty())
+}
+
+/// The download of `id`, if there is one (tracked).
+pub fn of(id: Uuid) -> Option<Download> {
+    list().with(|list| list.0.iter().find(|download| download.id == id).cloned())
+}
+
+/// What to play for `id` when it is downloaded and its file is there: the item and the stream
+/// from the device.
+pub fn playable(id: Uuid) -> Option<(Media, ResolvedStream)> {
+    let download = list().with_untracked(|list| list.0.iter().find(|download| download.id == id && download.state == State::Done).cloned())?;
+    if !std::path::Path::new(&download.file()).exists() {
+        log::warn!("download {id}: its file is gone");
+        return None;
+    }
+    Some((download.media()?, download.stream))
+}
+
+/// The element the Android commands go to (the shell's `remux.downloads`).
+#[derive(Clone, Copy, Default)]
+struct Host(Option<ElementRef>);
+
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub fn attach(host: ElementRef) {
+    global::<Host>().set(Host(Some(host)));
+}
+
+fn command(name: &str, args: serde_json::Value) {
+    match global::<Host>().get_untracked() {
+        Host(Some(host)) => host.command(name, args),
+        Host(None) => log::warn!("downloads: no host for {name}"),
+    }
+}
+
+/// The element of the Android component, which the commands go to and how far the downloads
+/// are comes from: once in the shell (and in the offline screen).
+pub fn host() -> AnyElement {
+    #[cfg(target_os = "android")]
+    {
+        if !available() {
+            return view().into_element();
+        }
+        let host = element_ref();
+        attach(host);
+        native(android::NAME)
+            .element_ref(&host)
+            .absolute()
+            .size(px(1.0))
+            .on_native_event(|event: &NativeEvent| match &*event.name {
+                "state" => on_state(&event.data),
+                "enqueued" => {
+                    let item = event.data.get("item").and_then(serde_json::Value::as_str).and_then(|id| id.parse().ok());
+                    let job = event.data.get("job").and_then(serde_json::Value::as_i64).unwrap_or(-1);
+                    if let Some(item) = item {
+                        on_enqueued(item, job);
+                    }
+                }
+                _ => {}
+            })
+            .into_element()
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        view().into_element()
+    }
+}
+
+/// Downloads `version` of `media` (a film or an episode; else the server's first version): its
+/// file, subtitles and picture. Errs when it
+/// can't be started (the server, the storage); how the file comes shows on [`of`].
+pub async fn start(server: Arc<JellyfinServer>, media: Media, version: Option<Uuid>) -> Result<()> {
+    if untracked(|| of(media.id)).is_some_and(|download| !matches!(download.state, State::Failed(_))) {
+        return Ok(());
+    }
+    let dir = DIR.get().ok_or_else(|| anyhow!("this device has no storage for downloads"))?;
+    let item = server.item_dto(media.id).await?.ok_or_else(|| anyhow!("the server does not know it"))?;
+    let full = Media::try_from(item.clone())?;
+    // The version chosen, else the server's first.
+    let source = version
+        .and_then(|version| full.media_sources.iter().find(|source| source.id == version))
+        .or_else(|| full.media_sources.first())
+        .cloned()
+        .ok_or_else(|| anyhow!("it has no file"))?;
+    // How it plays here: its tracks, the subtitles the server makes as WebVTT, the segments.
+    let capabilities = crate::capabilities::Capabilities::detect();
+    let resolved = crate::player::stream::resolve(&server, &full, Some(&source), &capabilities, None, None, false).await?;
+
+    let folder = format!("{dir}/{}", media.id.simple());
+    // What a failed one left.
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder)?;
+
+    // The subtitles the server makes, as files; one that does not come is left out. A picture
+    // one the server would draw into the video can't be had of the file.
+    let mut subtitle_tracks = Vec::new();
+    for mut track in resolved.subtitle_tracks.clone() {
+        if track.burned {
+            continue;
+        }
+        if !track.url.is_empty() {
+            let path = format!("{folder}/subtitle-{}.vtt", track.index);
+            match fetch(track.url.as_str()).await {
+                Ok(response) if response.ok() && std::fs::write(&path, &response.body).is_ok() => track.url = format!("file://{path}"),
+                Ok(response) => {
+                    log::warn!("download {}: subtitle {}: HTTP {}", media.id, track.index, response.status());
+                    continue;
+                }
+                Err(error) => {
+                    log::warn!("download {}: subtitle {}: {error}", media.id, track.index);
+                    continue;
+                }
+            }
+        }
+        subtitle_tracks.push(track);
+    }
+
+    // A picture for the list: an episode's still, else the poster.
+    let picture_url = if full.media_type == MediaType::Episode { server.still_url(&full, 480) } else { server.image_url_at(&full, ImageType::Poster, 300) };
+    let mut picture = None;
+    if let Some(url) = picture_url {
+        let path = format!("{folder}/picture.jpg");
+        if let Ok(response) = fetch(url.as_str()).await {
+            if response.ok() && std::fs::write(&path, &response.body).is_ok() {
+                picture = Some(format!("file://{path}"));
+            }
+        }
+    }
+
+    let file = format!("{folder}/video");
+    let dolby_vision = source.media_streams.iter().any(|stream| stream.type_ == crate::media::MediaStreamType::Video && stream.dv_profile.is_some());
+    let audio = resolved.audio_tracks.first().map(|track| track.index);
+    let stream = ResolvedStream {
+        url: format!("file://{file}"),
+        kind: StreamKind::Direct,
+        method: PlayMethod::DirectPlay,
+        play_session_id: None,
+        subtitle: resolved.subtitle.filter(|index| subtitle_tracks.iter().any(|track| track.index == *index)),
+        subtitle_tracks,
+        // The file starts with its own default track.
+        audio: if resolved.method == PlayMethod::DirectPlay { resolved.audio } else { audio },
+        dolby_vision,
+        source_id: source.id,
+        ..resolved
+    };
+    let download = Download {
+        id: media.id,
+        user_id: server.user_id(),
+        item: serde_json::to_value(&item)?,
+        stream,
+        folder,
+        picture,
+        job: -1,
+        state: State::Queued,
+        bytes: 0,
+        total: 0,
+        added_ms: nsh_core::time::unix_ms() as f64,
+        unsent: None,
+    };
+    change(|downloads| {
+        downloads.retain(|other| other.id != media.id);
+        downloads.push(download);
+    });
+    let description = match (&full.series_name, full.season_number, full.index_number) {
+        (Some(show), Some(season), Some(episode)) => format!("{show} · S{season}E{episode}"),
+        _ => "Remux".into(),
+    };
+    command(
+        "enqueue",
+        serde_json::json!({
+            "item": media.id.to_string(),
+            "url": server.direct_stream_url(media.id, source.id).to_string(),
+            "path": file,
+            "title": full.title,
+            "description": description,
+            "wifiOnly": !crate::settings::settings().downloads_on_mobile_data,
+        }),
+    );
+    Ok(())
+}
+
+/// Downloads every episode of `season` that is not downloaded yet: how many it started.
+pub async fn start_season(server: Arc<JellyfinServer>, season: Uuid) -> Result<usize> {
+    let query = crate::server::MediaQuery::builder().parent(season).types(vec![MediaType::Episode]).limit(500).build();
+    let episodes = server.media(&query).await?;
+    let mut started = 0;
+    for episode in episodes {
+        if untracked(|| of(episode.id)).is_none() {
+            start(server.clone(), episode, None).await?;
+            started += 1;
+        }
+    }
+    Ok(started)
+}
+
+/// The DownloadManager took the file of `item` as `job` (-1: it refused).
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub fn on_enqueued(item: Uuid, job: i64) {
+    change(|downloads| {
+        if let Some(download) = downloads.iter_mut().find(|download| download.id == item) {
+            download.job = job;
+            if job < 0 {
+                download.state = State::Failed("Android did not take the download".into());
+            }
+        }
+    });
+}
+
+/// How far the DownloadManager's downloads are (`Downloads.snapshot`).
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub fn on_state(data: &serde_json::Value) {
+    let Some(jobs) = data.as_array() else { return };
+    let list = list();
+    let downloads = list.with_untracked(|list| list.0.clone());
+    let mut changed = false;
+    let mut state_changed = false;
+    let mut next = downloads.clone();
+    for download in next.iter_mut().filter(|download| download.job >= 0) {
+        let job = jobs.iter().find(|job| job.get("id").and_then(serde_json::Value::as_i64) == Some(download.job));
+        let (state, bytes, total) = match job {
+            Some(job) => {
+                let text = |key: &str| job.get(key).and_then(serde_json::Value::as_str).unwrap_or_default().to_owned();
+                let number = |key: &str| job.get(key).and_then(serde_json::Value::as_i64).unwrap_or(0).max(0) as u64;
+                let state = match text("state").as_str() {
+                    "queued" => State::Queued,
+                    "waiting" => State::Waiting(text("reason")),
+                    "running" => State::Running,
+                    "done" => State::Done,
+                    _ => State::Failed(text("reason")),
+                };
+                (state, number("bytes"), number("total"))
+            }
+            // Gone from Android's list (cancelled from its notification) before it finished.
+            None if download.state != State::Done => (State::Failed("It was stopped".into()), download.bytes, download.total),
+            None => continue,
+        };
+        if state != download.state {
+            state_changed = true;
+        }
+        if state != download.state || bytes != download.bytes || total != download.total {
+            changed = true;
+            download.state = state;
+            download.bytes = bytes;
+            download.total = total;
+        }
+    }
+    if changed {
+        // Kept when a state changes, not for every byte.
+        if state_changed {
+            save(&next);
+        }
+        list.set(List(next));
+    }
+}
+
+/// Takes the download of `id` away: the file stops coming, and its files go.
+pub fn remove(id: Uuid) {
+    let Some(download) = untracked(|| of(id)) else { return };
+    if download.job >= 0 {
+        command("remove", serde_json::json!({ "job": download.job }));
+    }
+    if let Err(error) = std::fs::remove_dir_all(&download.folder) {
+        log::warn!("download {id}: could not delete its files: {error}");
+    }
+    change(|downloads| downloads.retain(|other| other.id != id));
+}
+
+/// The server could not be told where `id` was left (offline): kept, for [`sync`]. Nothing for
+/// what is not downloaded.
+pub fn unsent(id: Uuid, position_ms: f64) {
+    if list().with_untracked(|list| list.0.iter().any(|download| download.id == id)) {
+        change(|downloads| {
+            if let Some(download) = downloads.iter_mut().find(|download| download.id == id) {
+                download.unsent = Some(position_ms);
+            }
+        });
+    }
+}
+
+/// The server was told where `id` was left: nothing is kept for it any more.
+pub fn sent(id: Uuid) {
+    if list().with_untracked(|list| list.0.iter().any(|download| download.id == id && download.unsent.is_some())) {
+        change(|downloads| {
+            if let Some(download) = downloads.iter_mut().find(|download| download.id == id) {
+                download.unsent = None;
+            }
+        });
+    }
+}
+
+/// Tells `server` where the downloads of its user were left while it could not be told: as a
+/// playback that started and stopped there, which sets the position and whether it is watched.
+pub async fn sync(server: Arc<JellyfinServer>) {
+    let unsent: Vec<(Uuid, Uuid, f64)> = list().with_untracked(|list| {
+        list.0
+            .iter()
+            .filter(|download| download.user_id == server.user_id())
+            .filter_map(|download| download.unsent.map(|at| (download.id, download.stream.source_id, at)))
+            .collect()
+    });
+    for (id, source, at) in unsent {
+        let info = sdks::PlaybackInfo {
+            item_id: id,
+            media_source_id: Some(source.simple().to_string()),
+            position_ticks: Some((at * 10_000.0) as i64),
+            can_seek: true,
+            play_method: Some(PlayMethod::DirectPlay),
+            ..Default::default()
+        };
+        let api = server.api();
+        let told = match api.execute(sdks::ReportPlaybackStart(info.clone())).await {
+            Ok(_) => api.execute(sdks::ReportPlaybackStopped(info)).await.is_ok(),
+            Err(_) => false,
+        };
+        if told {
+            log::info!("download {id}: told the server where it was left offline");
+            sent(id);
+            crate::user_data::changed([Some(id)]);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_size_reads_in_gigabytes_from_one_on() {
+        assert_eq!(size(1_234_000_000), "1.2 GB");
+        assert_eq!(size(340_000_000), "340 MB");
+    }
+}

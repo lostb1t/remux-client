@@ -1,0 +1,44 @@
+# Started without the server (airplane mode), with a download: the app shows Offline and the
+# downloads, not the login page; Try again, with the network back, goes on to the app. The download
+# is taken away at the end.
+appId: com.github.remux
+# The network back however the flow ends, for the flows after it.
+onFlowComplete:
+  - setAirplaneMode: disabled
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: Play|Resume
+    timeout: 30000
+- runFlow:
+    file: ../../lib/download-matrix.yaml
+- setAirplaneMode: enabled
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: Offline
+    timeout: 60000
+- assertVisible: The Matrix
+- assertVisible: Try again
+- setAirplaneMode: disabled
+- waitForAnimationToEnd:
+    timeout: 5000
+# The network takes a moment to come back.
+- repeat:
+    while:
+      notVisible: Play|Resume
+    times: 6
+    commands:
+      - tapOn: Try again
+      - extendedWaitUntil:
+          visible: Play|Resume
+          timeout: 10000
+          optional: true
+- assertVisible: Play|Resume
+- runFlow:
+    file: ../../lib/open-downloads.yaml
+- tapOn: Remove The Matrix
+- extendedWaitUntil:
+    visible: Nothing downloaded yet.*
+    timeout: 10000

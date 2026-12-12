@@ -44,6 +44,7 @@ fn route_page(route: &Route) -> AnyElement {
         Route::Library { id, name } => library::library(*id, name.clone()),
         Route::Collection { id, name } => library::collection(*id, name.clone()),
         Route::Favorites => library::favorites(),
+        Route::Downloads => crate::pages::downloads::downloads(),
         Route::Playlists => library::playlists(),
         Route::Person { id, name } => library::person(*id, name.clone()),
         Route::Album { id, name } => music::album(*id, name.clone()),
@@ -68,6 +69,10 @@ pub fn shell() -> impl IntoElement {
     #[cfg(target_os = "linux")]
     if is_tv() {
         crate::linux::tv_size();
+    }
+    // Where downloads were left while offline, told to the server now that it is there.
+    if crate::downloads::available() {
+        spawn(crate::downloads::sync(crate::hooks::server()));
     }
     // Chromecasts on the network, to cast to from a phone.
     if !is_tv() {
@@ -143,6 +148,7 @@ pub fn shell() -> impl IntoElement {
         // The places: the menu at the top left (a TV, a wide window), else the tab bar at the bottom.
         .child(dynamic(|| if crate::ui::tokens::has_menu() { untracked(|| tv_menu().into_element()) } else { untracked(|| tab_bar().into_element()) }))
         .child(crate::components::music_host())
+        .child(crate::downloads::host())
         .child(crate::components::item_menu_host())
         .child(crate::components::play_choice_host())
         .child(crate::components::settings_host())

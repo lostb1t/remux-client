@@ -398,6 +398,17 @@ fn playback_page() -> impl IntoElement {
                     "Sends Dolby audio to your receiver or TV as it is, for surround sound. The volume of this device then can't change it: turn it off to decode the audio here instead.",
                 ))
         }))
+        // Downloads: over Wi-Fi only, unless asked.
+        .child(crate::downloads::available().then(|| {
+            view()
+                .gap_3()
+                .child(ui::menu_group(vec![ui::switch_row(
+                    "Download over mobile data",
+                    || crate::settings::settings().downloads_on_mobile_data,
+                    |on| crate::settings::update(|settings| settings.downloads_on_mobile_data = on),
+                )]))
+                .child(ui::menu_note("Off, downloads wait for Wi-Fi. A change counts for the downloads you start after it."))
+        }))
         .child(when(
             crate::account::is_remux,
             || {

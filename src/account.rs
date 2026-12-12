@@ -48,7 +48,7 @@ thread_local! {
 }
 
 /// Runs `future` for as long as the app runs.
-fn spawn_for_app(future: impl std::future::Future<Output = ()> + 'static) {
+pub fn spawn_for_app(future: impl std::future::Future<Output = ()> + 'static) {
     match APP.with(Cell::get) {
         Some(app) => {
             app.run(|| spawn(future));

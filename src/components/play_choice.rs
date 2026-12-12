@@ -14,19 +14,31 @@ use crate::ui::{self, tokens::{is_tv, motion}};
 #[derive(Clone, Default, PartialEq)]
 struct Choosing(Option<(Media, Option<Vec<MediaSource>>)>);
 
+/// What the version is chosen for: to play it (`false`), or to download it. While a download
+/// starts the sheet waits; when it can't, why shows in it.
+#[derive(Clone, Default, PartialEq)]
+struct ForDownload {
+    on: bool,
+    starting: bool,
+    error: Option<String>,
+}
+
 /// Whether the sheet of Chromecasts is open.
 #[derive(Clone, Copy, Default, PartialEq)]
 struct CastOpen(bool);
 
 /// Plays `media`: a film or an episode after its version is chosen, anything else at once.
 pub fn play_with_choice(media: Media) {
-    if !matches!(media.media_type, MediaType::Movie | MediaType::Episode) {
+    // A download plays from the device: its one version, without asking the server.
+    if !matches!(media.media_type, MediaType::Movie | MediaType::Episode) || crate::downloads::playable(media.id).is_some() {
         crate::pages::player::play(media);
         return;
     }
+    global::<ForDownload>().set(ForDownload::default());
     let choosing = global::<Choosing>();
     choosing.set(Choosing(Some((media.clone(), None))));
-    spawn(async move {
+    // Not under what asked (the item menu closes at once, which would end it).
+    crate::account::spawn_for_app(async move {
         // The device cast to is asked as itself: the server sorts the versions by what it plays.
         let server = untracked(crate::cast::playback_server).unwrap_or_else(crate::hooks::server);
         let versions = server.media_sources(media.id).await.unwrap_or_default();
@@ -39,6 +51,38 @@ pub fn play_with_choice(media: Media) {
             crate::pages::player::play(media);
         } else {
             choosing.set(Choosing(Some((media, Some(versions)))));
+        }
+    });
+}
+
+/// Downloads `media` after its version is chosen, as Play asks it (`downloads`).
+pub fn download_with_choice(media: Media) {
+    global::<ForDownload>().set(ForDownload { on: true, ..Default::default() });
+    let choosing = global::<Choosing>();
+    choosing.set(Choosing(Some((media.clone(), None))));
+    // Not under what asked (the item menu closes at once, which would end it).
+    crate::account::spawn_for_app(async move {
+        let versions = crate::hooks::server().media_sources(media.id).await.unwrap_or_default();
+        if choosing.with_untracked(|choosing| choosing.0.as_ref().map(|(m, _)| m.id)) != Some(media.id) {
+            return;
+        }
+        choosing.set(Choosing(Some((media, Some(versions)))));
+    });
+}
+
+/// Starts the download of `source` of `media`; the sheet closes when it started.
+fn start_download(media: Media, source: MediaSource) {
+    let (choosing, purpose) = (global::<Choosing>(), global::<ForDownload>());
+    purpose.update(|purpose| {
+        purpose.starting = true;
+        purpose.error = None;
+    });
+    crate::account::spawn_for_app(async move {
+        let result = crate::downloads::start(crate::hooks::server(), media, Some(source.id)).await;
+        purpose.update(|purpose| purpose.starting = false);
+        match result {
+            Ok(()) => choosing.set(Choosing(None)),
+            Err(why) => purpose.update(|purpose| purpose.error = Some(format!("Could not download it: {why}"))),
         }
     });
 }
@@ -79,8 +123,14 @@ pub fn play_choice_host() -> impl IntoElement {
             let Some((media, versions)) = choosing.with(|choosing| choosing.0.clone()) else {
                 return view().into_element();
             };
+            let purpose = global::<ForDownload>().get();
+            let download = purpose.on;
+            if purpose.starting {
+                return view().items_center().gap_3().py_6().child(ui::spinner()).child(ui::menu_note("Starting the download…")).into_element();
+            }
             match versions {
                 None => view().items_center().py_6().child(ui::spinner()).into_element(),
+                Some(versions) if versions.is_empty() && download => ui::menu_note("The server lists no version of it to download.").into_element(),
                 Some(versions) => {
                     // The keys on the first version, once they are there (the sheet put them on
                     // its close button while they loaded, and the page under it took them back).
@@ -88,7 +138,7 @@ pub fn play_choice_host() -> impl IntoElement {
                     if crate::ui::tokens::keys_now() {
                         set_timeout(std::time::Duration::from_millis(150), move || first.focus());
                     }
-                    ui::menu_group(
+                    let group = ui::menu_group(
                         versions
                             .into_iter()
                             .enumerate()
@@ -96,13 +146,25 @@ pub fn play_choice_host() -> impl IntoElement {
                                 let (title, detail) = (source.title(), source.subtitle().filter(|detail| *detail != source.title()));
                                 let media = media.clone();
                                 ui::menu_choice_at((at == 0).then_some(first), title, detail, false, move || {
-                                    choosing.set(Choosing(None));
-                                    crate::pages::player::play_source(media.clone(), source.clone());
+                                    if download {
+                                        start_download(media.clone(), source.clone());
+                                    } else {
+                                        choosing.set(Choosing(None));
+                                        crate::pages::player::play_source(media.clone(), source.clone());
+                                    }
                                 })
                             })
                             .collect(),
-                    )
-                    .into_element()
+                    );
+                    if !download {
+                        return group.into_element();
+                    }
+                    view()
+                        .gap_3()
+                        .child(ui::menu_note("Which version to download: the file as it is, to watch without a connection."))
+                        .child(group)
+                        .child(purpose.error.map(ui::menu_note))
+                        .into_element()
                 }
             }
         }))

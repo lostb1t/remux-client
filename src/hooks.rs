@@ -33,6 +33,37 @@ pub fn set_session(server: JellyfinServer) {
     global::<Session>().set(Session(Some(Arc::new(server))));
 }
 
+/// Whether the app runs without the server (it could not be reached as it started): it shows
+/// the downloads then (`pages::offline`).
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Offline(bool);
+
+/// Whether the app runs without the server (tracked).
+pub fn offline() -> bool {
+    global::<Offline>().get().0
+}
+
+/// Runs without the server, with the account used last (its token is not checked: the server
+/// can't be asked): what plays is told to it once it is there again. `false` when there is no
+/// account.
+pub fn go_offline() -> bool {
+    let Some(server) = session::restore().and_then(|stored| JellyfinServer::from_stored(stored).ok()) else {
+        return false;
+    };
+    global::<Session>().set(Session(Some(Arc::new(server))));
+    global::<Offline>().set(Offline(true));
+    true
+}
+
+/// Tries the server again: back to the app when it answers.
+pub async fn go_online() -> Result<bool> {
+    let signed_in = sign_in().await?;
+    if signed_in {
+        global::<Offline>().set(Offline(false));
+    }
+    Ok(signed_in)
+}
+
 /// Signs out of the session: the login screen shows; the account stays to sign in again.
 pub fn sign_out() {
     if let Some(server) = untracked(session) {

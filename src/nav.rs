@@ -48,6 +48,8 @@ pub enum Route {
     LiveChannels,
     LiveGuide,
     Favorites,
+    /// What is downloaded to the device.
+    Downloads,
     Library { id: Uuid, name: String },
 }
 
@@ -65,6 +67,7 @@ impl Route {
             Route::LiveChannels => "live/channels".into(),
             Route::LiveGuide => "live/guide".into(),
             Route::Favorites => "favorites".into(),
+            Route::Downloads => "downloads".into(),
             Route::Library { id, .. } => format!("library/{id}"),
         }
     }
@@ -83,6 +86,7 @@ impl Route {
             Route::LiveChannels => "Channels".into(),
             Route::LiveGuide => "Guide".into(),
             Route::Favorites => "Favorites".into(),
+            Route::Downloads => "Downloads".into(),
         }
     }
 }

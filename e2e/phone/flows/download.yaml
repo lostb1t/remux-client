@@ -1,0 +1,18 @@
+# Downloading on a phone: The Matrix from its menu, with the choice of its version; it shows under
+# Media → Downloads with how far it is (what it waits for, why it stopped), and the bin takes it
+# away again.
+appId: com.github.remux
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: Play|Resume
+    timeout: 30000
+- runFlow:
+    file: ../../lib/download-matrix.yaml
+# How far it is, what it waits for, or why it stopped.
+- assertVisible: ".*(% of|so far|Waiting|to start|Trying again|Failed).*"
+- tapOn: Remove The Matrix
+- extendedWaitUntil:
+    visible: Nothing downloaded yet.*
+    timeout: 10000

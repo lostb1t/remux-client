@@ -1,0 +1,100 @@
+# Starts the download of The Matrix on a phone, as a user does: found with Discover's search, its
+# title page, More, Download, and the choice of its version (the first); it ends on Media →
+# Downloads, which lists it. Used by the download flows:
+#
+#   - runFlow:
+#       file: ../../lib/download-matrix.yaml
+#
+# The test server's films are large: the flows check what comes before the file is all there.
+appId: com.github.remux
+---
+- tapOn:
+    id: tab-discover
+- extendedWaitUntil:
+    visible: Search
+    timeout: 15000
+- tapOn: Search
+- inputText: The Matrix
+- pressKey: Enter
+- waitForAnimationToEnd:
+    timeout: 2000
+- extendedWaitUntil:
+    visible: The Matrix
+    timeout: 20000
+- tapOn:
+    text: The Matrix
+    index: 1
+- extendedWaitUntil:
+    visible:
+      id: page-back
+    timeout: 15000
+# The film of 1999 (the server has another The Matrix, without a stream, and the search does not
+# always list them in the same order).
+- extendedWaitUntil:
+    visible: ".*1999.*"
+    timeout: 10000
+    optional: true
+- runFlow:
+    when:
+      notVisible: ".*1999.*"
+    commands:
+      - tapOn:
+          id: page-back
+      - extendedWaitUntil:
+          visible: The Matrix
+          timeout: 10000
+      - tapOn:
+          text: The Matrix
+          index: 2
+      - extendedWaitUntil:
+          visible: ".*1999.*"
+          timeout: 15000
+- extendedWaitUntil:
+    visible: More
+    timeout: 15000
+# The hero's More (⋯), not the story's.
+- tapOn:
+    text: More
+    index: 0
+# Only where the server lets the user download (the test user may).
+- extendedWaitUntil:
+    visible: Download|Cancel download.*|Remove download.*
+    timeout: 15000
+# One a run before left (it failed halfway) goes first.
+- runFlow:
+    when:
+      visible: Cancel download.*|Remove download.*
+    commands:
+      - tapOn: Cancel download.*|Remove download.*
+      - extendedWaitUntil:
+          visible: Download
+          timeout: 10000
+- tapOn: Download
+# The version first, as Play asks it.
+- extendedWaitUntil:
+    visible: Which version to download.*
+    timeout: 15000
+# The versions come from the server.
+- extendedWaitUntil:
+    visible: ".*(Direct Play|Direct Stream|Transcode).*"
+    timeout: 20000
+- tapOn:
+    text: ".*(Direct Play|Direct Stream|Transcode).*"
+    index: 0
+# Started: the sheet waits meanwhile, and closes. The film is large (8.8 GB): on a device without
+# the room for it Android stops it at once ("Not enough space"), which is still a download listed.
+- extendedWaitUntil:
+    notVisible: Starting the download.*
+    timeout: 60000
+- extendedWaitUntil:
+    notVisible: Which version to download.*
+    timeout: 60000
+# The sheet gone (a tap while it closes lands on it).
+- extendedWaitUntil:
+    notVisible: Version
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 3000
+# Listed under Media → Downloads, with what it does.
+- runFlow:
+    file: open-downloads.yaml

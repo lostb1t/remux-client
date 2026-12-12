@@ -22,6 +22,8 @@ pub struct Settings {
     pub subtitles: SubtitleStyle,
     /// The TV's layout or the others' (as the app starts).
     pub layout: Layout,
+    /// Downloads also over mobile data, not only over Wi-Fi.
+    pub downloads_on_mobile_data: bool,
 }
 
 /// The app's layout: the TV's (seen from a couch: larger, the remote's menu) or the standard one,

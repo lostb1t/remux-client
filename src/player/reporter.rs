@@ -84,8 +84,15 @@ impl Reporter {
             Stage::Progress => api.execute(ReportPlaybackProgress(info)).await,
             Stage::Stopped => api.execute(ReportPlaybackStopped(info)).await,
         };
-        if let Err(err) = result {
-            debug!("could not report playback ({stage:?}): {err}");
+        match result {
+            // Offline: a download keeps where it was, to tell the server later (`downloads::sync`).
+            Err(err) => {
+                debug!("could not report playback ({stage:?}): {err}");
+                if !matches!(stage, Stage::Start) {
+                    crate::downloads::unsent(self.item_id, position_ms);
+                }
+            }
+            Ok(_) => crate::downloads::sent(self.item_id),
         }
         // Where it was left, and whether it is watched now, show on what was open before it
         // (the page of the item, the rows of the home screen) without opening it again. Only

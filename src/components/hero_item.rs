@@ -69,6 +69,10 @@ pub fn hero_item(media: Media, kind: HeroKind, autofocus: bool, on_open: impl Fn
     }
     // The watchlist is Remux's: only a Remux server has it.
     let remux = resource(|| Some(()), |(), _| async { Ok::<_, String>(crate::hooks::server().is_remux().await) });
+    // The web on a wide screen, which has no More: the file itself, where the server lets the user.
+    let web_download = cfg!(target_arch = "wasm32") && matches!(media.media_type, MediaType::Movie | MediaType::Episode);
+    let media_id = media.id;
+    let can_download = resource(move || web_download.then_some(()), |(), _| async { Ok::<_, String>(crate::hooks::server().can_download().await) });
 
     let wide = is_wide();
     let large = wide || is_tv();
@@ -336,6 +340,12 @@ pub fn hero_item(media: Media, kind: HeroKind, autofocus: bool, on_open: impl Fn
                         .child(large.then(|| match kind {
                             HeroKind::Home => ui::icon_button(size, Phosphor::Info, "More info", open.clone()),
                             HeroKind::Page => ui::icon_button(size, Phosphor::Info, "More info", move || info_open.set(true)),
+                        }))
+                        .child(when(move || large && can_download.get() == Some(true), move || {
+                            let id = media_id;
+                            ui::icon_button(size, Phosphor::DownloadSimple, "Download", move || {
+                                let _ = open_url(crate::hooks::server().download_url(id).to_string());
+                            })
                         }))
                         // A phone has the rest in a sheet (Remux's More).
                         .child((!large).then(|| {

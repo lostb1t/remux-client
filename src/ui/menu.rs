@@ -63,6 +63,72 @@ pub fn menu_row_at(
         .into_element()
 }
 
+/// A row for a title in a list (a download): its picture, its name and a line under it, a bar
+/// of how far it is while it comes, and a button of its own at the end.
+pub fn item_row(
+    picture: Option<String>,
+    title: impl Into<SharedString>,
+    detail: impl IntoReactive<SharedString>,
+    progress: impl Fn() -> Option<f32> + Copy + 'static,
+    on_press: impl Fn() + 'static,
+    end: AnyElement,
+) -> AnyElement {
+    let title: SharedString = title.into();
+    view()
+        .flex_row()
+        .items_center()
+        .gap_3()
+        .pr_2()
+        .child(
+            button()
+                .accessibility_label(title.clone())
+                .flex_1()
+                .min_w(px(0.0))
+                .flex_row()
+                .items_center()
+                .gap_3()
+                .pl_3()
+                .py_3()
+                .rounded(px(18.0))
+                .text_color(theme().foreground)
+                .transition_colors()
+                .duration(motion::INSTANT)
+                .active(|s| s.bg(theme().accent))
+                .focus_visible(focused)
+                .on_press(on_press)
+                .child(
+                    view()
+                        .w(px(96.0))
+                        .h(px(54.0))
+                        .rounded_md()
+                        .overflow_hidden()
+                        .bg(super::tokens::skeleton())
+                        .child(picture.map(|url| image(url).size_full().object_fit(ResizeMode::Cover))),
+                )
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .gap_1()
+                        .child(text(title).number_of_lines(2).text_size(px(ROW_TEXT)))
+                        .child(text(detail).number_of_lines(1).text_sm().text_color(theme().muted_foreground))
+                        .child(when(
+                            move || progress().is_some(),
+                            move || {
+                                view().h(px(4.0)).rounded_full().overflow_hidden().bg(super::tokens::track()).child(
+                                    view()
+                                        .h_full()
+                                        .bg(theme().primary)
+                                        .w(move || Length::from(nsh_core::geometry::Percentage(progress().unwrap_or(0.0).clamp(0.0, 1.0)))),
+                                )
+                            },
+                        )),
+                ),
+        )
+        .child(end)
+        .into_element()
+}
+
 /// A row with a switch: the row is the switch's label, a press anywhere on it turns it.
 pub fn switch_row(label: impl Into<SharedString>, on: impl Fn() -> bool + 'static, on_change: impl Fn(bool) + 'static) -> AnyElement {
     switch()

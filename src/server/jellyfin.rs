@@ -38,6 +38,8 @@ pub struct JellyfinServer {
     client: sdks::Api,
     /// Whether the server is a Remux one, asked of it once: it has more than a Jellyfin server.
     remux: std::sync::Arc<std::sync::OnceLock<bool>>,
+    /// Whether the user may download, asked once (`can_download`).
+    can_download: std::sync::Arc<std::sync::OnceLock<bool>>,
 }
 
 impl PartialEq for JellyfinServer {
@@ -171,6 +173,7 @@ impl JellyfinServer {
             client: client(host, Some(&token))?,
             token,
             remux: Default::default(),
+            can_download: Default::default(),
         })
     }
 
@@ -313,6 +316,7 @@ impl JellyfinServer {
                 token,
                 // The same server, so the same answer.
                 remux: self.remux.clone(),
+                can_download: self.can_download.clone(),
             })
         };
 
@@ -604,6 +608,43 @@ impl JellyfinServer {
     }
 
     // `queue_track` (a track for the music player) comes back with the music player (PLAN.md, step 3).
+
+    /// The original file to save, as the server's own Download gives it (with its name): what the
+    /// web's Download opens.
+    pub fn download_url(&self, item_id: Uuid) -> url::Url {
+        let mut url = self.base.join(&format!("Items/{item_id}/Download")).unwrap_or_else(|_| self.base.clone());
+        url.query_pairs_mut().append_pair("api_key", &self.token);
+        url
+    }
+
+    /// Whether the server lets the user download (the user's "Allow media downloading"), asked
+    /// once for each session.
+    pub async fn can_download(&self) -> bool {
+        if let Some(can) = self.can_download.get() {
+            return *can;
+        }
+        match self.client.execute(sdks::GetCurrentUser).await {
+            Ok(user) => {
+                let can = user.policy.enable_content_downloading;
+                let _ = self.can_download.set(can);
+                can
+            }
+            Err(error) => {
+                log::warn!("could not ask whether the user may download: {error}");
+                false
+            }
+        }
+    }
+
+    /// An item as the server has it, with its versions: what a download keeps of it, to show
+    /// and play it without the server (`downloads`).
+    pub async fn item_dto(&self, id: Uuid) -> Result<Option<sdks::BaseItemDto>> {
+        let mut query = self.items_query();
+        query.ids = Some(vec![id]);
+        query.fields.get_or_insert_default().push(ItemFields::MediaSources);
+        let res = self.client.execute(GetItems(query)).await?;
+        Ok(res.items.into_iter().next().map(playable))
+    }
 
     /// A text subtitle as WebVTT.
     pub fn subtitle_url(&self, item_id: Uuid, source_id: Uuid, index: i64) -> url::Url {

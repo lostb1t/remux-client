@@ -37,6 +37,7 @@
       "positive": "#5a9a68",
       "favorites-tint": "rgba(225, 29, 72, 0.5)",
       "playlists-tint": "rgba(124, 58, 237, 0.5)",
+      "downloads-tint": "rgba(13, 148, 136, 0.5)",
       "live": "#a855f7"
     }
   }

@@ -13,6 +13,7 @@ mod components;
 #[cfg_attr(remux_local_config, path = "config.rs")]
 #[cfg_attr(not(remux_local_config), path = "config_none.rs")]
 mod config;
+mod downloads;
 mod hooks;
 mod log_text;
 mod media;
@@ -54,6 +55,7 @@ fn native(registry: &mut Registry) {
 fn components(components: &nsh::Components) {
     player::exo::register(components);
     music::android::register(components);
+    downloads::android::register(components);
     ui::spinner_android::register(components);
 }
 
@@ -77,13 +79,23 @@ fn components(components: &nsh_platform_linux::Components) {
 pub fn App() -> impl IntoElement {
     // The account used last, if its token is still good; else the login screen.
     let restoring = resource(|| Some(()), |(), _| async { hooks::sign_in().await.map_err(|error| error.to_string()) });
+    // The server can't be reached: what is downloaded plays without it.
+    effect(move || {
+        if let Some(error) = restoring.error() {
+            if downloads::available() && untracked(downloads::any) && untracked(hooks::go_offline) {
+                log::info!("offline ({error}): the downloads show");
+            }
+        }
+    });
     let content = move || {
         view()
             .flex_1()
             .bg(theme().background)
             .text_color(theme().foreground)
             .child(dynamic(move || {
-                if hooks::session().is_some() {
+                if hooks::offline() {
+                    untracked(|| pages::offline::offline().into_element())
+                } else if hooks::session().is_some() {
                     untracked(|| shell::shell().into_element())
                 } else if restoring.get().is_some() || restoring.error().is_some() {
                     untracked(|| pages::login::login().into_element())

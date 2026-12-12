@@ -10,7 +10,7 @@ use crate::hooks::server;
 use crate::media::{CatalogId, Media, MediaType, Sort};
 use crate::nav::{self, Route};
 use crate::server::{self as api, MediaQuery};
-use crate::ui::{self, tokens::{favorites_tint, is_tv, is_wide, motion, playlists_tint}};
+use crate::ui::{self, tokens::{downloads_tint, favorites_tint, is_tv, is_wide, motion, playlists_tint}};
 
 /// A page of its own, without the system's header: its content draws one.
 fn page(content: impl IntoElement) -> AnyElement {
@@ -98,6 +98,9 @@ pub fn media() -> AnyElement {
                         banner("Favorites".into(), None, Some(favorites_tint()), width, || nav::push(Route::Favorites)),
                         banner("Playlists".into(), None, Some(playlists_tint()), width, || nav::push(Route::Playlists)),
                     ];
+                    if crate::downloads::available() {
+                        banners.push(banner("Downloads".into(), None, Some(downloads_tint()), width, || nav::push(Route::Downloads)));
+                    }
                     for library in libraries.into_iter().filter(|library| !library.live_tv) {
                         let picture = server.library_image_url(&library);
                         let (id, name) = (library.id, library.name.clone());
