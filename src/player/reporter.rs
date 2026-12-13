@@ -88,11 +88,23 @@ impl Reporter {
             // Offline: a download keeps where it was, to tell the server later (`downloads::sync`).
             Err(err) => {
                 debug!("could not report playback ({stage:?}): {err}");
-                if !matches!(stage, Stage::Start) {
-                    crate::downloads::unsent(self.item_id, position_ms);
+                if !matches!(stage, Stage::Start) && should_record_unsent(&err) {
+                    if matches!(stage, Stage::Stopped) {
+                        crate::downloads::unsent_final(self.item_id, position_ms);
+                    } else {
+                        crate::downloads::unsent(self.item_id, position_ms);
+                    }
                 }
             }
-            Ok(_) => crate::downloads::sent(self.item_id),
+            Ok(_) => {
+                crate::downloads::sent(self.item_id);
+                if crate::downloads::has_unsent() {
+                    let server = self.server.clone();
+                    nsh_core::prelude::spawn(async move {
+                        crate::downloads::sync(server).await;
+                    });
+                }
+            }
         }
         // Where it was left, and whether it is watched now, show on what was open before it
         // (the page of the item, the rows of the home screen) without opening it again. Only
@@ -105,5 +117,25 @@ impl Reporter {
 
     pub fn is_stopped(&self) -> bool {
         self.stopped.get()
+    }
+}
+
+fn should_record_unsent(err: &crate::sdks::ApiError) -> bool {
+    matches!(err, crate::sdks::ApiError::Unreachable(_) | crate::sdks::ApiError::Http { status: 500..=599, .. })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sdks::ApiError;
+
+    #[test]
+    fn retryable_errors_record_unsent_progress() {
+        assert!(should_record_unsent(&ApiError::Unreachable("offline".into())));
+        assert!(should_record_unsent(&ApiError::Http { status: 500, path: "/Sessions/Playing/Progress".into() }));
+        assert!(should_record_unsent(&ApiError::Http { status: 502, path: "/Sessions/Playing/Stopped".into() }));
+        assert!(should_record_unsent(&ApiError::Http { status: 503, path: "/Sessions/Playing/Progress".into() }));
+        assert!(!should_record_unsent(&ApiError::Unauthorized));
+        assert!(!should_record_unsent(&ApiError::Http { status: 404, path: "/Sessions/Playing/Progress".into() }));
     }
 }
