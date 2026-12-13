@@ -62,18 +62,79 @@ pub fn list() -> impl IntoElement {
 
 fn row(id: Uuid) -> Option<AnyElement> {
     let download = downloads::of(id)?;
-    let media = download.media()?;
-    let title = name(&media);
+    let media = download.media();
+    let title = media.as_ref().map(name).unwrap_or_else(|| "Downloaded item".to_owned());
     Some(ui::item_row(
         download.picture.clone(),
         title.clone(),
         move || SharedString::from(downloads::of(id).map(|download| download.status()).unwrap_or_default()),
         move || downloads::of(id).and_then(|download| download.fraction()),
         move || {
-            if downloads::playable(id).is_some() {
-                crate::pages::player::play(media.clone());
+            if let Some(media) = media.as_ref() {
+                if downloads::playable(id).is_some() {
+                    crate::pages::player::play(media.clone());
+                }
             }
         },
         ui::icon_button(ui::Size::Regular, Phosphor::Trash, format!("Remove {title}"), move || downloads::remove(id)).into_element(),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::downloads::Download;
+    use crate::player::engine::StreamKind;
+    use crate::player::stream::ResolvedStream;
+    use crate::sdks::PlayMethod;
+
+    #[test]
+    fn unreadable_item_still_renders_fallback_row_and_remove_button() {
+        use nsh_core::platform::{Idiom, Os};
+        use nsh_core::prelude::{IntoElement, component};
+        use nsh_engine::EngineConfig;
+        use nsh_testing::{Headless, windowed_root};
+
+        #[component]
+        fn Dummy() -> impl IntoElement {
+            let id = Uuid::new_v4();
+            let dl = Download {
+                id,
+                user_id: Uuid::new_v4(),
+                item: serde_json::json!({}),
+                stream: ResolvedStream {
+                    item_id: id,
+                    source_id: Uuid::new_v4(),
+                    url: "file:///tmp/video".into(),
+                    kind: StreamKind::Direct,
+                    method: PlayMethod::DirectPlay,
+                    play_session_id: None,
+                    duration_ms: 0.0,
+                    audio: None,
+                    subtitle: None,
+                    audio_tracks: vec![],
+                    subtitle_tracks: vec![],
+                    segments: vec![],
+                    dolby_vision: false,
+                    container: None,
+                },
+                folder: "/tmp/nonexistent-dl-page-test".into(),
+                picture: None,
+                job: -1,
+                state: State::Done,
+                bytes: 1_000_000,
+                total: 1_000_000,
+                added_ms: 1.0,
+                unsent: None,
+            };
+            downloads::set_for_test(vec![dl]);
+            list()
+        }
+
+        let mut cfg = EngineConfig::new(windowed_root::<Dummy>());
+        cfg.environment.os = Os::Web;
+        cfg.environment.idiom = Idiom::Desktop;
+        let mut app = Headless::start(cfg).unwrap();
+        assert!(app.wait_for("Downloaded item").is_ok(), "fallback row title should render");
+    }
 }

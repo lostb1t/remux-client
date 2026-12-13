@@ -38,7 +38,7 @@ pub fn chips<T: Clone + PartialEq + 'static>(
         });
         tab()
             .element_ref(&me)
-            .accessibility_label(label.clone())
+            .accessibility_label(label)
             .on_layout(move |bounds: &Bounds<Points>| {
                 let (Some(row), true) = (row, first_chosen) else { return };
                 if scrolled.with(|done| *done) {
