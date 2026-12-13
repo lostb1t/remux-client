@@ -32,12 +32,15 @@ pub fn start() {
 }
 
 /// The TV's layout (Game Mode's, the setting's, a screen that is a TV): the window full screen at
-/// the TV's size. On Wayland the app starts again on Xwayland first. Once, by the shell, which
-/// knows the layout.
+/// the TV's size. The app starts again first, once, on Xwayland at the TV's scale, where it is on
+/// Wayland or GTK's scale is not the TV's. Once, as the app starts, which knows the layout.
 pub fn tv_size() {
     on_window(|window| {
-        if !is_x11(&window) && std::env::var_os(ON_X11).is_none() && std::env::var_os("DISPLAY").is_some() {
-            again_on_xwayland();
+        if std::env::var_os(ON_X11).is_none() && std::env::var_os("DISPLAY").is_some() {
+            let scale = tv_size::scale(&gtk::prelude::WidgetExt::display(&window));
+            if !is_x11(&window) || scale.is_some_and(|scale| scale != window.scale_factor()) {
+                again_on_xwayland(scale);
+            }
         }
         log::info!("TV layout: full screen at the TV's size");
         tv_size::follow(&window);
@@ -48,13 +51,21 @@ fn is_x11(window: &gtk::Window) -> bool {
     gtk::prelude::WidgetExt::display(window).type_().name() == "GdkX11Display"
 }
 
-/// The app in this process again, on Xwayland (`exec`: the same process, so the one instance
-/// GTK lets an app have is still this one). Where that fails, the app goes on as it is.
-fn again_on_xwayland() {
+/// The app in this process again, on Xwayland at `scale` (`exec`: the same process, so the one
+/// instance GTK lets an app have is still this one). GTK's scale is set as it starts
+/// (`GDK_SCALE`): one changed once the window is there left NSH laying the app out at the size
+/// before (the screen's pixels in points: on a 1080p TV the menu gone and the hero's dots half a
+/// screen to the right, on a 4K TV the login nowhere). Where that fails, the app goes on as it is.
+fn again_on_xwayland(scale: Option<i32>) {
     use std::os::unix::process::CommandExt as _;
     let Ok(exe) = std::env::current_exe() else { return };
-    log::info!("TV layout on Wayland: the app starts again on Xwayland");
-    let error = std::process::Command::new(exe).args(std::env::args_os().skip(1)).env("GDK_BACKEND", "x11").env(ON_X11, "1").exec();
+    log::info!("TV layout: the app starts again on Xwayland at scale {scale:?}");
+    let mut command = std::process::Command::new(exe);
+    command.args(std::env::args_os().skip(1)).env("GDK_BACKEND", "x11").env(ON_X11, "1");
+    if let Some(scale) = scale {
+        command.env("GDK_SCALE", scale.to_string());
+    }
+    let error = command.exec();
     log::warn!("TV layout: could not start again on Xwayland: {error}");
 }
 

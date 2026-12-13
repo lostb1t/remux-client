@@ -3,8 +3,9 @@
 //! shows on (a Deck's own of 1280 pixels, a TV or glasses of 1920 it is docked to), and again when
 //! the screen changes. GTK's scale on X11 is a whole number: it takes what it can (2 on 1920), and
 //! a window smaller than the screen the rest (960 by 600 on the Deck's own, which gamescope fits
-//! to the screen). On Wayland GTK takes the compositor's scale: the app starts again on Xwayland
-//! for it (`super::tv_size`).
+//! to the screen). The scale is GTK's from the start (`GDK_SCALE`, the app started again on
+//! Xwayland with it: `super::tv_size`); NSH does not follow one changed later, only a later
+//! screen's (docked) is still set here.
 
 use std::cell::Cell;
 use std::ffi::{c_int, c_void};
@@ -33,6 +34,11 @@ fn fit(pixels: (i32, i32)) -> Fit {
     let rest = width / scale as f64 / WIDTH;
     let window = (rest > SLACK).then(|| (WIDTH as i32, (height / scale as f64 / rest).round() as i32));
     Fit { scale, window }
+}
+
+/// GTK's scale for the TV's size on `display`'s screen, if it says its size.
+pub(super) fn scale(display: &gdk::Display) -> Option<i32> {
+    screen(display).map(|pixels| fit(pixels).scale)
 }
 
 /// The screen's size in pixels (the monitor's points times its scale).

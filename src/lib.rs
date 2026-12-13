@@ -78,9 +78,8 @@ fn components(components: &nsh_platform_linux::Components) {
 #[component]
 pub fn App() -> impl IntoElement {
     // The TV's layout on Linux (an HTPC, Steam's Game Mode): full screen at the TV's size, as an
-    // Android TV has it. As the app starts, before any page: one laid out at the screen's own size
-    // first (3840 points across on a 4K TV) kept some of its places from then (the hero's dots
-    // half a screen to the right, the menu gone).
+    // Android TV has it. As the app starts, before any page: it may start the app again at the
+    // TV's scale (`linux::tv_size`).
     #[cfg(target_os = "linux")]
     if ui::tokens::is_tv() {
         linux::tv_size();
