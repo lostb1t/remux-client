@@ -1,8 +1,10 @@
 //! A sheet (Remux's `Sheet`): a dark panel with its title in the middle of its top and a round close
 //! button at the right, over a scrim.
 //!
-//! - A phone, and a TV: from the bottom of the screen, its top corners rounded. NSH's `sheet`
-//!   brings the slide, the swipe down, Escape and Android's back.
+//! - A phone: from the bottom of the screen, its top corners rounded. NSH's `sheet` brings the
+//!   slide, the swipe down, Escape and Android's back.
+//! - A TV: the same panel from the bottom, in NSH's `dialog` (Escape, the remote's Back), drawn
+//!   as small as the app is there (`tokens::zoomed`).
 //! - A wide window (a desktop, the web, a tablet on its side): a dialog in the middle of the
 //!   window, all its corners rounded, that fades in. A sheet from the bottom is for a thumb (the
 //!   swipe down); as wide as a big screen it is another page, not something over this one.
@@ -249,10 +251,83 @@ fn back_swipe() -> PanActivation {
 }
 
 fn sized(size: Size, open: Signal<bool>, label: SharedString, title: Title, back: Option<Back>, first: Option<ElementRef>, body: Body) -> AnyElement {
-    if is_wide() && !is_tv() {
+    if is_tv() {
+        return tv_from_below(open, label, title, back, first, body);
+    }
+    if is_wide() {
         return centered(size, open, label, title, back, body);
     }
     from_below(size, open, label, title, back, first, body)
+}
+
+/// The TV's sheet from the bottom: a dialog (its layer over everything, Back and Escape) with the
+/// panel at its bottom, laid out and drawn as the app is (`tokens::zoomed`). Not NSH's sheet,
+/// whose panel is the layer's size: only what is in it would be drawn smaller.
+fn tv_from_below(open: Signal<bool>, label: SharedString, title: Title, back: Option<Back>, first: Option<ElementRef>, body: Body) -> AnyElement {
+    let close = element_ref();
+    // The remote's focus goes into the sheet as it opens (to its close button, at the top; down
+    // goes on to the rows): what had it is under the sheet.
+    effect(move || {
+        if open.get() {
+            set_timeout(std::time::Duration::from_millis(700), move || first.unwrap_or(close).focus());
+        }
+    });
+    // A page of a sheet with pages opened or left: the row that had the focus is gone with the
+    // page before, and a dialog does not take it back (NSH's sheet did): back to the top, from
+    // where down goes on to the page's rows.
+    {
+        let title = title.clone();
+        let last = std::cell::RefCell::new(None::<SharedString>);
+        effect(move || {
+            let now = title();
+            if last.replace(Some(now.clone())).is_some_and(|before| before != now) && untracked(|| open.get()) {
+                set_timeout(std::time::Duration::from_millis(300), move || close.focus());
+            }
+        });
+    }
+    when(
+        move || open.get(),
+        move || {
+            let screen = super::tokens::screen();
+            let limit: Length = px(screen.height.0 * SHARE_FIT).into();
+            let width = screen.width.0;
+            let body = body.clone();
+            let back = back.clone();
+            let back_key = back.clone();
+            dialog()
+                .animation(ModalAnimation::Slide)
+                // Back and Escape only tell (`on_cancel`), they do not close it themselves: on a
+                // page opened from another they go back to it; on the first page they close the
+                // sheet.
+                .close_on_escape(false)
+                .on_cancel(move || match &back_key {
+                    Some(back) if (back.shown)() => (back.go)(),
+                    _ => open.set(false),
+                })
+                .label(label.clone())
+                .child(super::tokens::zoomed(
+                    view()
+                        .flex_1()
+                        .justify_end()
+                        .child(view().absolute().inset_0().bg(scrim()).accessibility_elements_hidden(true).on_press(move || open.set(false)))
+                        .child(
+                            view()
+                                .w_full()
+                                .max_h(limit)
+                                .pb(px(32.0))
+                                .bg(sheet_color())
+                                .rounded_t(px(26.0))
+                                .border_1()
+                                .border_color(theme().border)
+                                .overflow_hidden()
+                                .child(header(title.clone(), back, open, close))
+                                .child(dynamic(move || body(width))),
+                        ),
+                ))
+                .into_element()
+        },
+    )
+    .into_element()
 }
 
 /// The sheet from the bottom of the screen: a phone's, a TV's.

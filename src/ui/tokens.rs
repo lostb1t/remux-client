@@ -151,9 +151,50 @@ pub fn game_mode() -> bool {
     })
 }
 
-/// A wide screen (Tailwind's `lg`, 1024 points), or a TV (960 points across at its density, as
-/// Remux's `data-tv` pages): the hero is a banner, the text left aligned. Reactive: it follows
-/// the window.
+/// How wide the TV's layout is, in points: what a 1080p TV at 1.5 times its pixels gives. A TV
+/// gives fewer (960 at its usual density, a 1080p screen at scale 2 on Linux): the layout is laid
+/// out this wide there and drawn smaller ([`zoom`]), so it looks the same on each.
+const TV_WIDTH: f32 = 1280.0;
+
+/// How much smaller the app is drawn than it is laid out: on a TV narrower than [`TV_WIDTH`] its
+/// share of it (0.75 on 960 points), else 1. Reactive: it follows the window.
+pub fn zoom() -> f32 {
+    if is_tv() { (window().width.0 / TV_WIDTH).clamp(0.5, 1.0) } else { 1.0 }
+}
+
+/// The size the app is laid out at: the window's, or on a TV drawn smaller ([`zoom`]) as much
+/// larger. What a layout reads in place of NSH's `window()`. Reactive: it follows the window.
+pub fn screen() -> Size<Points> {
+    let window = window();
+    let zoom = zoom();
+    Size::new(Points(window.width.0 / zoom), Points(window.height.0 / zoom))
+}
+
+/// `content` laid out at [`screen`]'s size and drawn at [`zoom`], from the top left: the app's
+/// root, and what opens over it in a layer of its own (a sheet, a dialog). Elsewhere than on a TV
+/// as it is.
+pub fn zoomed(content: impl IntoElement) -> AnyElement {
+    if !is_tv() {
+        return content.into_element();
+    }
+    view()
+        .flex_1()
+        .child(
+            view()
+                .absolute()
+                .top_0()
+                .left_0()
+                .w(move || px(screen().width.0))
+                .h(move || px(screen().height.0))
+                .origin_top_left()
+                .scale(zoom)
+                .child(content),
+        )
+        .into_element()
+}
+
+/// A wide screen (Tailwind's `lg`, 1024 points), or a TV (as Remux's `data-tv` pages): the hero
+/// is a banner, the text left aligned. Reactive: it follows the window.
 pub fn is_wide() -> bool {
     is_tv() || window().width.0 >= 1024.0
 }

@@ -233,7 +233,7 @@ fn header(
                 searched.update(|count| *count += 1);
             };
             if crate::ui::tokens::is_tv() {
-                tv_search(draft, submit, search_field).into_element()
+                tv_search(draft, submit, search_field, genre_chip).into_element()
             } else {
                 // A name for the tests (`id:search`: the input inside it).
                 view().test_id("search").child(ui::field_named(ui::FieldKind::Text, draft, "Search", submit, search_field)).into_element()
@@ -348,8 +348,10 @@ fn sort_list(open: Signal<bool>, remux: bool, current: Sort) -> impl IntoElement
 
 /// The search on a TV: a button in the field's shape, which the remote can stand on (a text field
 /// with the focus opens the keyboard at once, which takes the remote's keys); OK opens the field,
-/// with the keyboard, and sending it closes it again. `me` names the button.
-fn tv_search(draft: Signal<String>, on_submit: impl Fn(&str) + Copy + 'static, me: ElementRef) -> impl IntoElement {
+/// with the keyboard, and sending it closes it again. `me` names the button. Down goes to the
+/// filters (`below`, one of them): Android's own search for what is below went past their row to
+/// the posters once the app was drawn smaller than it is laid out (`tokens::zoom`).
+fn tv_search(draft: Signal<String>, on_submit: impl Fn(&str) + Copy + 'static, me: ElementRef, below: ElementRef) -> impl IntoElement {
     let editing = signal(false);
     let field = element_ref();
     view().child(
@@ -365,6 +367,12 @@ fn tv_search(draft: Signal<String>, on_submit: impl Fn(&str) + Copy + 'static, m
             view()
                 .element_ref(&me)
                 .focusable(true)
+                .capture_keys(crate::tv_focus::capture(&["down"]))
+                .on_key_down(move |event: &nsh_core::keyboard::KeyEvent| {
+                    if event.key.as_ref() == "ArrowDown" {
+                        below.focus();
+                    }
+                })
                 .role(AccessibilityRole::Button)
                 .label("Search")
                 .flex_row()

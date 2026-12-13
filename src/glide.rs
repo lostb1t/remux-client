@@ -131,8 +131,10 @@ impl Glide {
             } else {
                 (view.page.y.0, view.frame.size.height.0, item.page.y.0, item.frame.size.height.0)
             };
-            let middle = view_start + view_size / 2.0;
-            glide.to(glide.offset() + item_start + item_size / 2.0 - middle);
+            // Where they are on the screen is drawn at the zoom (`tokens::zoom`, on a TV); their
+            // sizes and the scroll are in the layout's points.
+            let apart = (item_start - view_start) / crate::ui::tokens::zoom();
+            glide.to(glide.offset() + apart + item_size / 2.0 - view_size / 2.0);
         });
     }
 
@@ -145,7 +147,7 @@ impl Glide {
         let left = padding + at as f32 * stride;
         let now = self.offset();
         let screen = self.state.with(|state| state.view).max(0.0);
-        let screen = if screen > 0.0 { screen } else { window().width.0 };
+        let screen = if screen > 0.0 { screen } else { crate::ui::tokens::screen().width.0 };
         let next_end = left + stride + width + padding;
         let previous_start = left - stride - padding;
         if at + 1 < count && next_end > now + screen {

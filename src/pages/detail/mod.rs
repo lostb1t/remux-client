@@ -20,7 +20,7 @@ use crate::ui::{self, tokens::{is_tv, is_wide, motion, scrim}};
 /// The height of the page's hero: a phone shows the story just below it (Remux: 60% of the screen,
 /// `lg:min-h-140` on a wide one).
 fn hero_height() -> f32 {
-    if is_wide() { 560.0 } else { window().height.0 * 0.6 }
+    if is_wide() { 560.0 } else { crate::ui::tokens::screen().height.0 * 0.6 }
 }
 
 /// The page of the title `id`.

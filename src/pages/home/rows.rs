@@ -35,7 +35,7 @@ pub fn rows(on_open: impl Fn(Media) + Copy + 'static) -> impl IntoElement {
             }
         })
         // On a TV the last row can come up to the middle of the screen too.
-        .when(is_tv(), |v| v.pb(px(window().height.0 / 2.0)))
+        .when(is_tv(), |v| v.pb(px(crate::ui::tokens::screen().height.0 / 2.0)))
         .pb(crate::ui::tokens::bottom_room(120.0))
         .child(dynamic(move || {
             let music = filters::music();

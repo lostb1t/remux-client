@@ -36,7 +36,7 @@ fn slide_away(place: Place, depth: usize, at: f32, velocity: f32) {
         nav::pop();
         return;
     };
-    let width = window().width.0;
+    let width = crate::ui::tokens::screen().width.0;
     // A flick goes at its own speed, at least as fast as the slide.
     let left = (width - at).max(0.0);
     let ms = if velocity > 0.0 { (left / velocity * 1000.0).clamp(80.0, SLIDE_MS) } else { SLIDE_MS * left / width.max(1.0) };
@@ -64,7 +64,7 @@ pub fn back() -> bool {
 /// The layer of a page opened over `place`, at `depth`: it slides in as it is made, and a swipe
 /// from the left edge takes it away.
 pub fn layer(place: Place, depth: usize, content: AnyElement) -> impl IntoElement {
-    let width = window().width.0;
+    let width = crate::ui::tokens::screen().width.0;
     let offset = animated_value(width);
     LAYERS.with(|layers| layers.borrow_mut().insert((place, depth), offset));
     cleanup(move || {

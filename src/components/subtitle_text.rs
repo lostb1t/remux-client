@@ -8,9 +8,10 @@ use nsh_core::{Color, TextShadow};
 use crate::settings::{SubtitleEdge, SubtitleStyle};
 use crate::ui::tokens::{is_tv, subtitle_edge};
 
-/// Its size at normal: as large on a TV (32 of its 540 points high) as on a phone (20).
+/// Its size at normal: as large on a TV (32 of its 540 points high, as large on the picture where
+/// the app is drawn smaller: `tokens::zoom`) as on a phone (20).
 fn base_size() -> f32 {
-    if is_tv() { 32.0 } else { 20.0 }
+    if is_tv() { 32.0 / crate::ui::tokens::zoom() } else { 20.0 }
 }
 
 /// How far above the bottom of the picture, with no controls over it.

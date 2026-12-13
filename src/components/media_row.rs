@@ -38,7 +38,7 @@ pub struct RowsViewport {
 impl RowsViewport {
     /// A viewport for the page being made, provided to what it makes.
     pub fn provide() -> RowsViewport {
-        let viewport = RowsViewport { page: signal((0.0, window().height.0)), origin: signal(0.0) };
+        let viewport = RowsViewport { page: signal((0.0, crate::ui::tokens::screen().height.0)), origin: signal(0.0) };
         provide_context(viewport);
         viewport
     }
@@ -139,7 +139,7 @@ pub fn media_row(title: String, query: MediaQuery, variant: CardVariant, place: 
         (Some(viewport), Some((top, height))) => viewport.near(top, height),
         _ => true,
     };
-    let on_screen = ((window().width.0 / (width + ui::card_gap())).ceil() as usize).max(1);
+    let on_screen = ((crate::ui::tokens::screen().width.0 / (width + ui::card_gap())).ceil() as usize).max(1);
     // How many cards past those on screen are drawn, on each side: a remote moves one at a time,
     // a finger flings past several in a frame.
     let drawn_past = if is_tv() { 2 } else { on_screen };
@@ -227,7 +227,7 @@ pub fn media_row(title: String, query: MediaQuery, variant: CardVariant, place: 
                 let moved = {
                     let load = load.clone();
                     move |to: f32| {
-                        if to + 3.0 * window().width.0 >= length() {
+                        if to + 3.0 * crate::ui::tokens::screen().width.0 >= length() {
                             load();
                         }
                     }
@@ -250,7 +250,7 @@ pub fn media_row(title: String, query: MediaQuery, variant: CardVariant, place: 
                     // asks for the next page while scrolling).
                     .on_scroll_end(move |at: &Point<Points>| {
                         let length = count() as f32 * (width + ui::card_gap());
-                        if at.x.0 + 3.0 * window().width.0 >= length {
+                        if at.x.0 + 3.0 * crate::ui::tokens::screen().width.0 >= length {
                             load();
                         }
                     })

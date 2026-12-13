@@ -59,7 +59,10 @@ fn is_x11(window: &gtk::Window) -> bool {
 fn again_on_xwayland(scale: Option<i32>) {
     use std::os::unix::process::CommandExt as _;
     let Ok(exe) = std::env::current_exe() else { return };
-    log::info!("TV layout: the app starts again on Xwayland at scale {scale:?}");
+    match scale {
+        Some(scale) => log::info!("TV layout: the app starts again at the TV's scale ({scale}), on X11"),
+        None => log::info!("TV layout: the app starts again on X11"),
+    }
     let mut command = std::process::Command::new(exe);
     command.args(std::env::args_os().skip(1)).env("GDK_BACKEND", "x11").env(ON_X11, "1");
     if let Some(scale) = scale {

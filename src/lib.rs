@@ -111,5 +111,6 @@ pub fn App() -> impl IntoElement {
                 }
             }))
     };
-    app_window().id("main").content(content)
+    // On a TV laid out 1280 points across and drawn to fit (`ui::tokens::zoom`).
+    app_window().id("main").content(move || view().flex_1().bg(theme().background).child(ui::tokens::zoomed(content())))
 }

@@ -22,7 +22,7 @@ const DOTS_HEIGHT: f32 = 30.0;
 /// The height of the hero: a phone shows the first row just below it, a wide screen leaves room
 /// for it, a TV shows the hero almost the whole screen (Remux's `phone_height` and `size`).
 fn hero_height() -> f32 {
-    let screen = window();
+    let screen = crate::ui::tokens::screen();
     if is_tv() {
         screen.height.0 - 96.0
     } else if is_wide() {
@@ -101,7 +101,7 @@ fn swiped_hero(list: impl Fn() -> Vec<Media> + Copy + 'static, index: Signal<u32
                     // Sizes in points: a slide sized by percentages gets none in the carousel's
                     // scroll view.
                     carousel_item()
-                        .w(move || px(window().width.0))
+                        .w(move || px(crate::ui::tokens::screen().width.0))
                         .h(move || px(slide_height()))
                         .accessibility_label(format!("{} of {count}: {}", at + 1, media.title))
                         .child(hero_item(media, HeroKind::Home, at == 0, on_open))

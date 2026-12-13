@@ -45,7 +45,7 @@ pub fn chips<T: Clone + PartialEq + 'static>(
                     return;
                 }
                 scrolled.with(|done| *done = true);
-                let middle = bounds.origin.x.0 + bounds.size.width.0 / 2.0 - window().width.0 / 2.0;
+                let middle = bounds.origin.x.0 + bounds.size.width.0 / 2.0 - crate::ui::tokens::screen().width.0 / 2.0;
                 row.scroll_to_offset(px(middle.max(0.0)), false);
             })
             .selected(chosen.clone())

@@ -24,7 +24,7 @@ struct Pages {
 
 /// How many columns: about a poster of 110 points on a phone, 160 on a wide screen, six on a TV.
 fn columns() -> u32 {
-    let width = window().width.0;
+    let width = crate::ui::tokens::screen().width.0;
     if is_tv() {
         6
     } else if is_wide() {
