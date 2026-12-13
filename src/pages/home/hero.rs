@@ -173,15 +173,17 @@ fn tv_hero(list: impl Fn() -> Vec<Media> + Copy + 'static, index: Signal<u32>, o
 }
 
 /// The dots under the hero, over its bottom on a wide screen; the one of the item in view a pill.
+/// A row across the whole hero with the dots in its middle (not a row of their width centered):
+/// where they are follows the hero's width however it got it.
 fn dots(list: impl Fn() -> Vec<Media> + Copy + 'static) -> impl IntoElement {
     carousel_pagination()
         .accessibility_label("Choose an item")
         .flex_row()
-        .self_center()
+        .justify_center()
         .items_center()
         .gap(px(6.0))
         .h(px(DOTS_HEIGHT))
-        .when(is_wide(), |v| v.absolute().bottom(px(12.0)))
+        .when(is_wide(), |v| v.absolute().left_0().right_0().bottom(px(12.0)))
         .child(each(
             move || (0..list().len().min(HERO_COUNT) as u32).collect::<Vec<_>>(),
             |i: &u32| *i,

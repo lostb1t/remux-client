@@ -77,6 +77,14 @@ fn components(components: &nsh_platform_linux::Components) {
 /// The app's root: signs in, then shows the shell.
 #[component]
 pub fn App() -> impl IntoElement {
+    // The TV's layout on Linux (an HTPC, Steam's Game Mode): full screen at the TV's size, as an
+    // Android TV has it. As the app starts, before any page: one laid out at the screen's own size
+    // first (3840 points across on a 4K TV) kept some of its places from then (the hero's dots
+    // half a screen to the right, the menu gone).
+    #[cfg(target_os = "linux")]
+    if ui::tokens::is_tv() {
+        linux::tv_size();
+    }
     // The account used last, if its token is still good; else the login screen.
     let restoring = resource(|| Some(()), |(), _| async { hooks::sign_in().await.map_err(|error| error.to_string()) });
     // The server can't be reached: what is downloaded plays without it.

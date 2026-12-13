@@ -64,12 +64,6 @@ pub fn shell() -> impl IntoElement {
     // The web: an address for each page, which the browser's back, forward and reload follow.
     #[cfg(target_arch = "wasm32")]
     crate::address::start();
-    // The TV's layout on Linux (an HTPC, Steam's Game Mode): full screen at the TV's size, as an
-    // Android TV has it.
-    #[cfg(target_os = "linux")]
-    if is_tv() {
-        crate::linux::tv_size();
-    }
     // Where downloads were left while offline, told to the server now that it is there.
     if crate::downloads::available() {
         spawn(crate::downloads::sync(crate::hooks::server()));
