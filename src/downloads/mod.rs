@@ -15,7 +15,8 @@
 pub mod android;
 
 use std::cell::Cell;
-use std::sync::{Arc, OnceLock};
+use std::collections::HashSet;
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 use anyhow::{anyhow, Result};
 use nsh_core::prelude::*;
@@ -67,6 +68,8 @@ pub struct Download {
     /// Where it was left (ms) while the server could not be told.
     pub unsent: Option<f64>,
 }
+
+static IN_FLIGHT: LazyLock<Mutex<HashSet<Uuid>>> = LazyLock::new(Default::default);
 
 impl Download {
     /// The item, as the app has it.
@@ -232,6 +235,25 @@ pub fn host() -> AnyElement {
     }
 }
 
+/// Guard keeping an item marked as in-flight while `start()` is running.
+struct InFlightGuard(Uuid);
+
+impl Drop for InFlightGuard {
+    fn drop(&mut self) {
+        IN_FLIGHT.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&self.0);
+    }
+}
+
+fn try_begin_download(id: Uuid) -> Option<InFlightGuard> {
+    let mut in_flight = IN_FLIGHT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if in_flight.insert(id) { Some(InFlightGuard(id)) } else { None }
+}
+
+#[cfg(test)]
+pub(crate) fn set_for_test(downloads: Vec<Download>) {
+    list().set(List(downloads));
+}
+
 /// Downloads `version` of `media` (a film or an episode; else the server's first version): its
 /// file, subtitles and picture. Errs when it
 /// can't be started (the server, the storage); how the file comes shows on [`of`].
@@ -239,6 +261,9 @@ pub async fn start(server: Arc<JellyfinServer>, media: Media, version: Option<Uu
     if untracked(|| of(media.id)).is_some_and(|download| !matches!(download.state, State::Failed(_))) {
         return Ok(());
     }
+    let Some(_in_flight) = try_begin_download(media.id) else {
+        return Ok(());
+    };
     let dir = DIR.get().ok_or_else(|| anyhow!("this device has no storage for downloads"))?;
     let item = server.item_dto(media.id).await?.ok_or_else(|| anyhow!("the server does not know it"))?;
     let full = Media::try_from(item.clone())?;
@@ -253,7 +278,13 @@ pub async fn start(server: Arc<JellyfinServer>, media: Media, version: Option<Uu
     let resolved = crate::player::stream::resolve(&server, &full, Some(&source), &capabilities, None, None, false).await?;
 
     let folder = format!("{dir}/{}", media.id.simple());
-    // What a failed one left.
+    // What a failed one left: drop any old DownloadManager job before deleting its folder.
+    if let Some(old_job) = untracked(|| of(media.id))
+        .filter(|download| matches!(download.state, State::Failed(_)) && download.job >= 0)
+        .map(|download| download.job)
+    {
+        command("remove", serde_json::json!({ "job": old_job }));
+    }
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder)?;
 
@@ -349,11 +380,26 @@ pub async fn start(server: Arc<JellyfinServer>, media: Media, version: Option<Uu
 pub async fn start_season(server: Arc<JellyfinServer>, season: Uuid) -> Result<usize> {
     let query = crate::server::MediaQuery::builder().parent(season).types(vec![MediaType::Episode]).limit(500).build();
     let episodes = server.media(&query).await?;
+    start_season_episodes(episodes, |episode| {
+        let server = server.clone();
+        async move { start(server, episode, None).await }
+    })
+    .await
+}
+
+async fn start_season_episodes<F, Fut>(episodes: Vec<Media>, mut starter: F) -> Result<usize>
+where
+    F: FnMut(Media) -> Fut,
+    Fut: std::future::Future<Output = Result<()>>,
+{
     let mut started = 0;
     for episode in episodes {
-        if untracked(|| of(episode.id)).is_none() {
-            start(server.clone(), episode, None).await?;
-            started += 1;
+        if untracked(|| of(episode.id)).is_none_or(|download| matches!(download.state, State::Failed(_))) {
+            let id = episode.id;
+            match starter(episode).await {
+                Ok(()) => started += 1,
+                Err(error) => log::warn!("download season: episode {id} failed: {error}"),
+            }
         }
     }
     Ok(started)
@@ -494,5 +540,92 @@ mod tests {
     fn a_size_reads_in_gigabytes_from_one_on() {
         assert_eq!(size(1_234_000_000), "1.2 GB");
         assert_eq!(size(340_000_000), "340 MB");
+    }
+
+    fn dummy_download(id: Uuid, state: State) -> Download {
+        Download {
+            id,
+            user_id: Uuid::new_v4(),
+            item: serde_json::json!({}),
+            stream: ResolvedStream {
+                item_id: id,
+                source_id: Uuid::new_v4(),
+                url: "file:///tmp/video".into(),
+                kind: StreamKind::Direct,
+                method: PlayMethod::DirectPlay,
+                play_session_id: None,
+                duration_ms: 0.0,
+                audio: None,
+                subtitle: None,
+                audio_tracks: vec![],
+                subtitle_tracks: vec![],
+                segments: vec![],
+                dolby_vision: false,
+                container: None,
+            },
+            folder: "/tmp/nonexistent-dl-test".into(),
+            picture: None,
+            job: 5,
+            state,
+            bytes: 0,
+            total: 0,
+            added_ms: 1.0,
+            unsent: None,
+        }
+    }
+
+    #[test]
+    fn in_flight_guard_prevents_concurrent_double_tap() {
+        let id = Uuid::new_v4();
+        let first = try_begin_download(id);
+        assert!(first.is_some(), "first acquisition should succeed");
+        let second = try_begin_download(id);
+        assert!(second.is_none(), "concurrent second acquisition should be rejected");
+        drop(first);
+        let third = try_begin_download(id);
+        assert!(third.is_some(), "acquisition after drop should succeed");
+    }
+
+    #[test]
+    fn start_season_continues_on_single_episode_error_and_retries_failed() {
+        use nsh_core::platform::{Idiom, Os};
+        use nsh_core::prelude::{IntoElement, component, text};
+        use nsh_engine::EngineConfig;
+        use nsh_testing::{Headless, windowed_root};
+
+        fn ep(id: Uuid, name: &str) -> Media {
+            let dto: sdks::BaseItemDto = serde_json::from_value(serde_json::json!({
+                "Id": id,
+                "Name": name,
+                "Type": "Episode",
+                "ParentIndexNumber": 1,
+                "IndexNumber": 1
+            }))
+            .unwrap();
+            Media::try_from(dto).unwrap()
+        }
+
+        #[component]
+        fn Dummy() -> impl IntoElement {
+            let ep1 = Uuid::new_v4();
+            let ep2 = Uuid::new_v4();
+            let ep3 = Uuid::new_v4();
+            super::list().set(List(vec![dummy_download(ep3, State::Failed("network".into()))]));
+            let episodes = vec![ep(ep1, "Ep 1"), ep(ep2, "Ep 2"), ep(ep3, "Ep 3")];
+            let result = futures::executor::block_on(start_season_episodes(episodes, move |episode| async move {
+                if episode.id == ep1 {
+                    Err(anyhow!("transient failure"))
+                } else {
+                    Ok(())
+                }
+            }));
+            text(if matches!(result, Ok(2)) { "season-ok" } else { "season-fail" })
+        }
+
+        let mut cfg = EngineConfig::new(windowed_root::<Dummy>());
+        cfg.environment.os = Os::Web;
+        cfg.environment.idiom = Idiom::Desktop;
+        let mut app = Headless::start(cfg).unwrap();
+        assert!(app.wait_for("season-ok").is_ok());
     }
 }
