@@ -124,9 +124,9 @@ pub fn set_dir(dir: String) {
     }
 }
 
-/// Whether this device downloads: a phone or tablet on Android (not a TV).
+/// Whether this device downloads: Android's, a phone, a tablet or a TV (a box, a projector).
 pub fn available() -> bool {
-    cfg!(target_os = "android") && !crate::ui::tokens::is_tv()
+    cfg!(target_os = "android")
 }
 
 /// The list, read from storage the first time.

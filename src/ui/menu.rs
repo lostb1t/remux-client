@@ -64,7 +64,8 @@ pub fn menu_row_at(
 }
 
 /// A row for a title in a list (a download): its picture, its name and a line under it, a bar
-/// of how far it is while it comes, and a button of its own at the end.
+/// of how far it is while it comes, and a button of its own at the end (`end_ref`). `me` names
+/// the row, to give a remote's focus to.
 pub fn item_row(
     picture: Option<String>,
     title: impl Into<SharedString>,
@@ -72,6 +73,8 @@ pub fn item_row(
     progress: impl Fn() -> Option<f32> + Copy + 'static,
     on_press: impl Fn() + 'static,
     end: AnyElement,
+    end_ref: ElementRef,
+    me: ElementRef,
 ) -> AnyElement {
     let title: SharedString = title.into();
     view()
@@ -79,8 +82,17 @@ pub fn item_row(
         .items_center()
         .gap_3()
         .pr_2()
+        // Right to what is at its end (a bin), left back: Android's own search for the next view
+        // missed it on a TV, where the app is drawn scaled (`tokens::zoomed`).
+        .capture_keys(crate::tv_focus::capture(&["left", "right"]))
+        .on_key_down(move |event: &nsh_core::keyboard::KeyEvent| match event.key.as_ref() {
+            "ArrowRight" => end_ref.focus(),
+            "ArrowLeft" => me.focus(),
+            _ => {}
+        })
         .child(
             button()
+                .element_ref(&me)
                 .accessibility_label(title.clone())
                 .flex_1()
                 .min_w(px(0.0))
@@ -111,7 +123,9 @@ pub fn item_row(
                         .min_w(px(0.0))
                         .gap_1()
                         .child(text(title).number_of_lines(2).text_size(px(ROW_TEXT)))
-                        .child(text(detail).number_of_lines(1).text_sm().text_color(theme().muted_foreground))
+                        // Faded from the row's color, not a color of its own: on a TV's focused row
+                        // (light) a muted gray did not show.
+                        .child(text(detail).number_of_lines(1).text_sm().opacity(0.6))
                         .child(when(
                             move || progress().is_some(),
                             move || {
@@ -184,7 +198,7 @@ pub fn stepper_row(
 
 /// A row with a remote's focus: white with dark text on a TV, as in Remux (a darker grey is
 /// hard to see from a couch); a lighter grey elsewhere.
-fn focused(s: nsh_core::element::StyleRefinement) -> nsh_core::element::StyleRefinement {
+pub fn focused(s: nsh_core::element::StyleRefinement) -> nsh_core::element::StyleRefinement {
     if super::tokens::is_tv() {
         s.bg(theme().primary).text_color(theme().primary_foreground)
     } else {

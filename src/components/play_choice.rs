@@ -111,6 +111,15 @@ pub fn play_choice_host() -> impl IntoElement {
             });
         }
     });
+    // Closed after a download's version was chosen (or not): the focus back on the card whose
+    // menu asked it. (To play, the player has the focus, and gives it back itself.)
+    let was_open = std::cell::Cell::new(false);
+    effect(move || {
+        let open = versions_open.get();
+        if was_open.replace(open) && !open && untracked(|| global::<ForDownload>().get().on) {
+            crate::tv_focus::back_to_menu_from();
+        }
+    });
     let cast_open = signal(false);
     effect(move || cast_open.set(global::<CastOpen>().get().0));
     effect(move || {

@@ -1,0 +1,164 @@
+# Downloads on a TV, with the remote only: a poster's menu (a long press) has Download, which asks
+# the version with the focus on the first; the download is listed under Media → Downloads, where
+# the remote goes to its row and right to its bin, which takes it away again. (Downloads were not
+# on a TV at all.)
+#
+# The test server's films are large: the flow checks what comes before the file is all there (an
+# emulator without the room for it has Android stop it at once, which is still a download listed).
+appId: com.github.remux
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible:
+      text: Play|Resume
+      focused: true
+    timeout: 30000
+
+# Down to a row of posters (the rows may still be loading: down again until the focus has left Play).
+- repeat:
+    times: 8
+    commands:
+      - runFlow:
+          when:
+            visible:
+              text: Play|Resume
+              focused: true
+          commands:
+            - pressKey: Remote Dpad Down
+            - waitForAnimationToEnd:
+                timeout: 1500
+- assertNotVisible:
+    text: Play|Resume
+    focused: true
+
+# Its menu, and down to Download (a film or an episode, which the first rows are). One a run before
+# left goes first.
+- longPressOn:
+    focused: true
+- extendedWaitUntil:
+    visible: Download|Cancel download.*|Remove download.*
+    timeout: 15000
+- repeat:
+    times: 10
+    commands:
+      - runFlow:
+          when:
+            notVisible:
+              text: Download|Cancel download.*|Remove download.*
+              focused: true
+          commands:
+            - pressKey: Remote Dpad Down
+- assertVisible:
+    text: Download|Cancel download.*|Remove download.*
+    focused: true
+- runFlow:
+    when:
+      visible:
+        text: Cancel download.*|Remove download.*
+        focused: true
+    commands:
+      - pressKey: Remote Dpad Center
+      - extendedWaitUntil:
+          visible:
+            text: Download
+          timeout: 10000
+      - repeat:
+          times: 3
+          commands:
+            - runFlow:
+                when:
+                  notVisible:
+                    text: Download
+                    focused: true
+                commands:
+                  - pressKey: Remote Dpad Down
+- pressKey: Remote Dpad Center
+
+# The version first, with the focus on the first one once they are in; OK starts it. (Not the
+# sheet's close: then nothing is listed under Downloads below.)
+- extendedWaitUntil:
+    visible: Which version to download.*
+    timeout: 15000
+- extendedWaitUntil:
+    visible: ".*(Direct Play|Direct Stream|Transcode).*"
+    timeout: 20000
+- runFlow:
+    file: ../../lib/wait.yaml
+    env:
+      MS: 1000
+- pressKey: Remote Dpad Center
+- extendedWaitUntil:
+    notVisible: Which version to download.*
+    timeout: 60000
+- runFlow:
+    file: ../../lib/wait.yaml
+    env:
+      MS: 1500
+
+# Media → Downloads lists it: OK on the tile, the remote on its row. (The app started again first:
+# Maestro's long press is a touch, which leaves Android in touch mode with nothing focused once the
+# sheets close; a remote's held OK does not.)
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible:
+      text: Play|Resume
+      focused: true
+    timeout: 30000
+- runFlow:
+    file: ../../lib/open-page.yaml
+    env:
+      PAGE: Media
+- extendedWaitUntil:
+    visible: Downloads
+    timeout: 15000
+# The remote starts on Favorites; Downloads is in its row (focus-tile.yaml starts a row lower).
+- extendedWaitUntil:
+    visible:
+      text: Favorites
+      focused: true
+    timeout: 10000
+- repeat:
+    times: 3
+    commands:
+      - runFlow:
+          when:
+            notVisible:
+              text: Downloads
+              focused: true
+          commands:
+            - pressKey: Remote Dpad Right
+- assertVisible:
+    text: Downloads
+    focused: true
+- pressKey: Remote Dpad Center
+- extendedWaitUntil:
+    visible: Remove .*
+    timeout: 15000
+- runFlow:
+    file: ../../lib/wait.yaml
+    env:
+      MS: 1500
+# The remote on its row (the first of what the page lists), not on its bin.
+- assertNotVisible:
+    text: Remove .*
+    focused: true
+
+# Right is its bin, and OK takes it away.
+- pressKey: Remote Dpad Right
+- assertVisible:
+    text: Remove .*
+    focused: true
+- pressKey: Remote Dpad Center
+- extendedWaitUntil:
+    visible: Nothing downloaded yet.*
+    timeout: 10000
+
+# Back: the Downloads tile has the focus again.
+- pressKey: Back
+- extendedWaitUntil:
+    visible:
+      text: Downloads
+      focused: true
+    timeout: 5000

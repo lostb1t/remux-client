@@ -46,7 +46,13 @@ pub fn list() -> impl IntoElement {
             return ui::empty("Nothing downloaded yet. Download a film or an episode from its menu (⋯), and watch it here without a connection.").into_element();
         }
         untracked(|| {
-            let rows: Vec<AnyElement> = ids.into_iter().filter_map(row).collect();
+            // The remote on the first row as the page opens, and again when one was taken away
+            // (the row that had it is gone). Not before the page shows: a view not shown takes none.
+            let first = element_ref();
+            if crate::ui::tokens::keys_now() {
+                set_timeout(std::time::Duration::from_millis(300), move || first.focus());
+            }
+            let rows: Vec<AnyElement> = ids.into_iter().enumerate().filter_map(|(at, id)| row(id, if at == 0 { first } else { element_ref() })).collect();
             view()
                 .gap_3()
                 .child(ui::menu_note(move || {
@@ -60,10 +66,11 @@ pub fn list() -> impl IntoElement {
     }))
 }
 
-fn row(id: Uuid) -> Option<AnyElement> {
+fn row(id: Uuid, me: ElementRef) -> Option<AnyElement> {
     let download = downloads::of(id)?;
     let media = download.media()?;
     let title = name(&media);
+    let bin = element_ref();
     Some(ui::item_row(
         download.picture.clone(),
         title.clone(),
@@ -74,6 +81,11 @@ fn row(id: Uuid) -> Option<AnyElement> {
                 crate::pages::player::play(media.clone());
             }
         },
-        ui::icon_button(ui::Size::Regular, Phosphor::Trash, format!("Remove {title}"), move || downloads::remove(id)).into_element(),
+        ui::icon_button(ui::Size::Regular, Phosphor::Trash, format!("Remove {title}"), move || downloads::remove(id))
+            .element_ref(&bin)
+            .focus_visible(ui::row_focused)
+            .into_element(),
+        bin,
+        me,
     ))
 }

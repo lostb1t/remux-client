@@ -209,6 +209,25 @@ thread_local! {
     static PLAYED_FROM: Cell<Option<ElementRef>> = const { Cell::new(None) };
 }
 
+thread_local! {
+    /// The card whose menu (a long press) opened last. A sheet that follows the menu (the version
+    /// of a download) gives it the focus back as it closes: Android gives it to nothing then.
+    static MENU_FROM: Cell<Option<ElementRef>> = const { Cell::new(None) };
+}
+
+/// The menu that opens now is `target`'s (`None`: of something that is not a card).
+pub fn menu_from(target: Option<ElementRef>) {
+    MENU_FROM.with(|from| from.set(target));
+}
+
+/// A sheet that followed a card's menu closed: the focus back on the card (when keys drive the
+/// app), once the sheet is gone. Called by what stays (the shell's sheets), whose timer stays too.
+pub fn back_to_menu_from() {
+    if let (true, Some(target)) = (crate::ui::tokens::keys_now(), MENU_FROM.with(Cell::get)) {
+        set_timeout(std::time::Duration::from_millis(400), move || target.focus());
+    }
+}
+
 /// The player opens: what was pressed just before (within a second) gets the focus back when it
 /// closes.
 pub fn played() {
