@@ -127,8 +127,11 @@ pub fn play_choice_host() -> impl IntoElement {
             untracked(|| global::<CastOpen>().set(CastOpen(false)));
         }
     });
+    // The first version: where the sheet puts a remote's focus as it opens (not on its close,
+    // which a quick server's versions lost the race to), and once they are in.
+    let first = element_ref();
     view()
-        .child(ui::sheet(versions_open, "Version", move || {
+        .child(ui::sheet_focusing(versions_open, "Version", Some(first), move || {
             let Some((media, versions)) = choosing.with(|choosing| choosing.0.clone()) else {
                 return view().into_element();
             };
@@ -143,7 +146,6 @@ pub fn play_choice_host() -> impl IntoElement {
                 Some(versions) => {
                     // The keys on the first version, once they are there (the sheet put them on
                     // its close button while they loaded, and the page under it took them back).
-                    let first = element_ref();
                     if crate::ui::tokens::keys_now() {
                         set_timeout(std::time::Duration::from_millis(150), move || first.focus());
                     }

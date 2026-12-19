@@ -67,6 +67,10 @@ runs:
     # keeps a lock that is there.
     - name: Start NSH's workspace from the app's Cargo.lock
       shell: bash
+      # Both of NSH's workspaces: `.nsh/rust-describe` (where `nsh package` describes the app's
+      # Rust first) resolved anew too, and took nsh-core 0.10 once it was out.
       run: |
-        mkdir -p .nsh/rust
-        [ -f .nsh/rust/Cargo.lock ] || cp Cargo.lock .nsh/rust/Cargo.lock
+        for workspace in .nsh/rust .nsh/rust-describe; do
+          mkdir -p "$workspace"
+          [ -f "$workspace/Cargo.lock" ] || cp Cargo.lock "$workspace/Cargo.lock"
+        done

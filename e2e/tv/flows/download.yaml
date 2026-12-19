@@ -88,9 +88,16 @@ appId: com.github.remux
     env:
       MS: 1000
 - pressKey: Remote Dpad Center
+# Started: the sheet waits meanwhile ("Starting the download…"), and closes once it has.
 - extendedWaitUntil:
     notVisible: Which version to download.*
     timeout: 60000
+- extendedWaitUntil:
+    notVisible: Starting the download.*
+    timeout: 60000
+- extendedWaitUntil:
+    notVisible: Version
+    timeout: 15000
 - runFlow:
     file: ../../lib/wait.yaml
     env:
