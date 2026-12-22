@@ -40,12 +40,24 @@ pub fn seasons(series: Media, place: usize) -> impl IntoElement {
         let query = MediaQuery::builder().parent(series_id).types(vec![MediaType::Season]).limit(200).build();
         server().media(&query).await.map_err(|error| error.to_string())
     });
-    let next = resource(|| Some(()), move |(), _| {
+    // Asked again when something of the show was watched: the next episode may be in the
+    // next season by then.
+    let changes = signal(0u32);
+    let seen = crate::user_data::seq_now();
+    effect(move || {
+        let last = crate::user_data::last();
+        if last.seq != seen && last.mark.is_none() && last.ids.contains(&series_id) {
+            changes.update(|changes| *changes += 1);
+        }
+    });
+    let next = resource(move || Some(changes.get()), move |_, _| {
         let series = series.clone();
         async move { Ok::<_, String>(server().nextup(&series).await.ok().and_then(|items| items.into_iter().next())) }
     });
+    // The season of the next episode, once known: the same one again leaves the chosen season be.
+    let next_season = computed(move || next.get().map(|next| next.and_then(|episode| episode.season_id)));
     view().pt(px(24.0 - ui::FOCUS_RING_ROOM)).gap_4().child(dynamic(move || {
-        let (Some(list), Some(next)) = (seasons.get(), next.get()) else {
+        let (Some(list), Some(next_season)) = (seasons.get(), next_season.get()) else {
             return match seasons.error() {
                 Some(error) => ui::menu_note(format!("Could not load the seasons: {error}")).into_element(),
                 None => view().h(px(200.0)).items_center().justify_center().child(ui::spinner()).into_element(),
@@ -54,7 +66,7 @@ pub fn seasons(series: Media, place: usize) -> impl IntoElement {
         if list.is_empty() {
             return view().into_element();
         }
-        let current = wanted.or(next.and_then(|episode| episode.season_id)).filter(|id| list.iter().any(|season| season.id == *id));
+        let current = wanted.or(next_season).filter(|id| list.iter().any(|season| season.id == *id));
         untracked(move || season_episodes(list, current, place).into_element())
     }))
 }

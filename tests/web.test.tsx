@@ -118,6 +118,33 @@ for (const size of sizes) {
     });
   }, 120_000);
 
+  // A press of the hero's buttons (the watchlist, or Favorite on a server without one; and Watched,
+  // which loads the title again) leaves what is under the hero as it was (the trailers went, and came
+  // back once theirs were in).
+  test(`the trailers stay when a title is marked (${size.name})`, async () => {
+    const app = await signedIn(size);
+    await shown(app, `trailers-stay-${size.name}`, async () => {
+      await go(app, "id:tab-discover");
+      await app.type("id:search", "The Matrix");
+      await app.submit("id:search");
+      const film = "id:results-movies >> label:/^The Matrix$/ >> nth=0";
+      await app.waitFor(film, { timeout: 20_000 });
+      await app.press(film);
+      await app.waitFor("id:trailers", { timeout: 20_000 });
+      // On and off again: the test user stays as it was.
+      let gone = 0;
+      const mark = app.count("label:Watchlist") > 0 ? "Watchlist" : "Favorite";
+      for (const button of [mark, mark, "Watched", "Watched"]) {
+        await app.press(`label:${button} >> nth=0`);
+        for (const until = Date.now() + 4_000; Date.now() < until; ) {
+          if (app.count("id:trailers") === 0) gone++;
+          await new Promise((done) => setTimeout(done, 10));
+        }
+      }
+      if (gone > 0) throw new Error(`the trailers were gone (${gone} times looked)`);
+    });
+  }, 120_000);
+
   test(`plays The Matrix (${size.name})`, async () => {
     const app = await signedIn(size);
     await shown(app, `matrix-${size.name}`, async () => {

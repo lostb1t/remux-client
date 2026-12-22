@@ -457,7 +457,7 @@ impl JellyfinServer {
                 watchlist,
             })
             .await?;
-        crate::user_data::changed([Some(media.id), media.series_id, media.season_id]);
+        crate::user_data::marked([Some(media.id), media.series_id, media.season_id], crate::user_data::Mark::Watchlist(watchlist));
         Ok(())
     }
 
@@ -469,7 +469,7 @@ impl JellyfinServer {
                 favorite,
             })
             .await?;
-        crate::user_data::changed([Some(media.id), media.series_id, media.season_id]);
+        crate::user_data::marked([Some(media.id), media.series_id, media.season_id], crate::user_data::Mark::Favorite(favorite));
         Ok(())
     }
 

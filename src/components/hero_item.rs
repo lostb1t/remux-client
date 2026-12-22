@@ -12,20 +12,14 @@ use nsh_icon_phosphor::Phosphor;
 use crate::hooks::server;
 use crate::media::{ImageType, Media, MediaType, RatingSource};
 use crate::tv_focus;
+use crate::user_data::Mark;
 use crate::ui::{self, tokens::{is_tv, is_wide, rating_star, secondary_text}};
 
-// The button next to Play that was pressed last, of which title: the page reloads its title
-// when it is favorited, watched or put on the watchlist, which makes its hero again, and the
-// remote stays on that button instead of going back to Play.
+// The title whose Watched button was pressed last: the page loads its title again then (its
+// progress is another), which makes its hero again, and the remote stays on that button instead of
+// going back to Play.
 thread_local! {
-    static PRESSED: std::cell::Cell<Option<(uuid::Uuid, Side)>> = const { std::cell::Cell::new(None) };
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Side {
-    Favorite,
-    Watched,
-    Watchlist,
+    static PRESSED: std::cell::Cell<Option<uuid::Uuid>> = const { std::cell::Cell::new(None) };
 }
 
 /// Where a hero item is.
@@ -50,22 +44,30 @@ pub fn hero_item(media: Media, kind: HeroKind, autofocus: bool, on_open: impl Fn
     let favorite = signal(media.is_favorite());
     let watched = signal(media.is_watched());
     let watchlist = signal(media.is_watchlist());
+    // Favorited or put on the watchlist elsewhere (a phone's More): the buttons say so too.
+    let (hero_id, seen) = (media.id, crate::user_data::seq_now());
+    effect(move || {
+        let last = crate::user_data::last();
+        if last.seq == seen || last.ids.first() != Some(&hero_id) {
+            return;
+        }
+        match last.mark {
+            Some(Mark::Favorite(now)) => favorite.set(now),
+            Some(Mark::Watchlist(now)) => watchlist.set(now),
+            None => {}
+        }
+    });
     let play_ref = element_ref();
-    let (favorite_ref, watched_ref, watchlist_ref) = (element_ref(), element_ref(), element_ref());
+    let watched_ref = element_ref();
     focus.set_play(play_ref);
     // The keys start on the hero (a TV always; elsewhere once keys drive the app).
     if autofocus && crate::ui::tokens::keys_now() {
         // The button pressed before this title was loaded again, else Play.
         let id = media.id;
-        let again = PRESSED.with(|pressed| pressed.take()).filter(|(pressed, _)| *pressed == id).map(|(_, side)| side);
-        let target = match again {
-            Some(Side::Favorite) => favorite_ref,
-            Some(Side::Watched) => watched_ref,
-            Some(Side::Watchlist) => watchlist_ref,
-            None => play_ref,
-        };
+        let again = PRESSED.with(|pressed| pressed.take()).is_some_and(|pressed| pressed == id);
+        let target = if again { watched_ref } else { play_ref };
         // Once the window has the focus to give: a request while it is being made is lost.
-        set_timeout(std::time::Duration::from_millis(if again.is_some() { 60 } else { 400 }), move || target.focus());
+        set_timeout(std::time::Duration::from_millis(if again { 60 } else { 400 }), move || target.focus());
     }
     // The watchlist is Remux's: only a Remux server has it.
     let remux = resource(|| Some(()), |(), _| async { Ok::<_, String>(crate::hooks::server().is_remux().await) });
@@ -86,7 +88,6 @@ pub fn hero_item(media: Media, kind: HeroKind, autofocus: bool, on_open: impl Fn
         let media = media.clone();
         let server = server.clone();
         move || {
-            PRESSED.with(|pressed| pressed.set(Some((media.id, Side::Favorite))));
             let now = !favorite.get_untracked();
             favorite.set(now);
             let (media, server) = (media.clone(), server.clone());
@@ -102,7 +103,7 @@ pub fn hero_item(media: Media, kind: HeroKind, autofocus: bool, on_open: impl Fn
         let media = media.clone();
         let server = server.clone();
         move || {
-            PRESSED.with(|pressed| pressed.set(Some((media.id, Side::Watched))));
+            PRESSED.with(|pressed| pressed.set(Some(media.id)));
             let now = !watched.get_untracked();
             watched.set(now);
             let (media, server) = (media.clone(), server.clone());
@@ -118,7 +119,6 @@ pub fn hero_item(media: Media, kind: HeroKind, autofocus: bool, on_open: impl Fn
         let media = media.clone();
         let server = server.clone();
         move || {
-            PRESSED.with(|pressed| pressed.set(Some((media.id, Side::Watchlist))));
             let now = !watchlist.get_untracked();
             watchlist.set(now);
             let (media, server) = (media.clone(), server.clone());
@@ -316,7 +316,6 @@ pub fn hero_item(media: Media, kind: HeroKind, autofocus: bool, on_open: impl Fn
                                 "Watchlist",
                                 toggle_watchlist.clone(),
                             )
-                            .element_ref(&watchlist_ref)
                         }))
                         .child(ui::icon_button(
                             size,
@@ -333,7 +332,6 @@ pub fn hero_item(media: Media, kind: HeroKind, autofocus: bool, on_open: impl Fn
                                 "Favorite",
                                 toggle_favorite.clone(),
                             )
-                            .element_ref(&favorite_ref)
                         }))
                         // More info: on Home its page; on its page the story and the facts in a sheet,
                         // which are under the episodes there.
@@ -350,7 +348,15 @@ pub fn hero_item(media: Media, kind: HeroKind, autofocus: bool, on_open: impl Fn
                         // A phone has the rest in a sheet (Remux's More).
                         .child((!large).then(|| {
                             let media = media.clone();
-                            ui::icon_button(size, Phosphor::DotsThree, "More", move || crate::components::open_item_menu(media.clone()))
+                            ui::icon_button(size, Phosphor::DotsThree, "More", move || {
+                                // As it is marked by now.
+                                let mut media = media.clone();
+                                media.watchlist = watchlist.get_untracked();
+                                if let Some(data) = media.user_data.as_mut() {
+                                    data.is_favorite = favorite.get_untracked();
+                                }
+                                crate::components::open_item_menu(media)
+                            })
                         })),
                 )
                 .child((!wide).then(|| ratings(&media))),
