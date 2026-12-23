@@ -3,7 +3,7 @@
 //! name: on Linux read from `/sys/class/drm` (any thread, no GTK), on a Mac the size CoreGraphics
 //! has of it. A screen that gives no size (some TVs, projectors) counts as no TV; the setting
 //! decides then. Elsewhere (Windows, the web, which has no size to read) no screen is a TV here;
-//! Android and Steam's Game Mode say so themselves (`ui::tokens::is_tv`).
+//! Android, Steam's Game Mode and Plasma Bigscreen say so themselves (`ui::tokens::is_tv`).
 
 /// From this diagonal on a screen is a TV (desk monitors go up to about 38 inches).
 const TV_INCHES: f32 = 40.0;

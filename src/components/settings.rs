@@ -611,7 +611,7 @@ fn layout_page() -> impl IntoElement {
             .into_element()
         }))
         .child(ui::menu_note(format!(
-            "Standard follows the window: a phone's, a tablet's, a desktop's. TV is for a TV with a remote: larger, and hard to use on a phone. Automatic takes the TV layout on an Android TV, in Steam's Game Mode, and on a screen of 40 inches or more or one named a TV. {found} Remux shows {now} now. A change takes effect after a restart: close Remux completely and open it again."
+            "Standard follows the window: a phone's, a tablet's, a desktop's. TV is for a TV with a remote: larger, and hard to use on a phone. Automatic takes the TV layout on an Android TV, in Steam's Game Mode, in Plasma Bigscreen, and on a screen of 40 inches or more or one named a TV. {found} Remux shows {now} now. A change takes effect after a restart: close Remux completely and open it again."
         )))
 }
 

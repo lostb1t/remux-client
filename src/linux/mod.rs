@@ -26,6 +26,9 @@ pub fn start() {
         log::info!("arrows: the focus moves with the arrows in {:?}", window.title());
         arrows::install(&window);
         if is_x11(&window) {
+            if crate::ui::tokens::bigscreen() {
+                pad_while_in_front();
+            }
             std::thread::Builder::new().name("gamepad".into()).spawn(gamepad::run).ok();
         }
     });
@@ -44,6 +47,20 @@ pub fn tv_size() {
         }
         log::info!("TV layout: full screen at the TV's size");
         tv_size::follow(&window);
+    });
+}
+
+/// The controller is the app's only while one of its windows is in front (`gamepad::IN_FRONT`):
+/// Plasma Bigscreen makes keys of a controller itself, and stops for as long as an app has it open.
+fn pad_while_in_front() {
+    let look = || {
+        let front = gtk::Window::list_toplevels().into_iter().filter_map(|window| window.downcast::<gtk::Window>().ok()).any(|window| window.is_active());
+        gamepad::IN_FRONT.store(front, std::sync::atomic::Ordering::Relaxed);
+    };
+    look();
+    glib::timeout_add_local(std::time::Duration::from_millis(200), move || {
+        look();
+        glib::ControlFlow::Continue
     });
 }
 

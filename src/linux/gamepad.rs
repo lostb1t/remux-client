@@ -8,9 +8,14 @@
 //!
 //! Where Steam's virtual pad is there, only it: Steam makes it of a controller that is there too,
 //! which would give each press twice.
+//!
+//! On Plasma Bigscreen only while the app is in front (`IN_FRONT`): Bigscreen makes keys of a
+//! controller itself, and leaves it to an app that has it open. Kept open behind another window,
+//! its home screen would have no controller.
 
 use std::ffi::{CString, c_char, c_int, c_ulong, c_void};
 use std::os::fd::AsRawFd;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 const EV_KEY: u16 = 1;
@@ -32,6 +37,12 @@ const DELAY: Duration = Duration::from_millis(400);
 const REPEAT: Duration = Duration::from_millis(110);
 /// How often, with none or another one, to look for a pad (or Steam's).
 const LOOK: Duration = Duration::from_secs(2);
+
+/// How often, with nothing held, to look whether the app is still in front.
+const FRONT: Duration = Duration::from_millis(200);
+
+/// The pad is the app's to read. Always, but on Plasma Bigscreen (`super::pad_while_in_front`).
+pub(super) static IN_FRONT: AtomicBool = AtomicBool::new(true);
 
 const XK_LEFT: c_ulong = 0xff51;
 const XK_UP: c_ulong = 0xff52;
@@ -171,6 +182,10 @@ pub(super) fn run() {
         return;
     };
     loop {
+        if !IN_FRONT.load(Ordering::Relaxed) {
+            std::thread::sleep(FRONT);
+            continue;
+        }
         match find() {
             Some(pad) => {
                 log::info!("gamepad: {} ({})", pad.name, if pad.steam { "Steam's" } else { "its own" });
@@ -181,7 +196,8 @@ pub(super) fn run() {
     }
 }
 
-/// The pad's events until it goes away (unplugged, Steam takes it away), or Steam's comes.
+/// The pad's events until it goes away (unplugged, Steam takes it away), Steam's comes, or the app
+/// is no longer in front (`IN_FRONT`).
 fn read(pad: &Pad, keys: &Keys) {
     let (axis_x, axis_y) = (Axis::of(&pad.file, ABS_X), Axis::of(&pad.file, ABS_Y));
     // The direction held by the D-pad and by the stick, each on its own.
@@ -189,9 +205,13 @@ fn read(pad: &Pad, keys: &Keys) {
     let mut held = Held::None;
     let mut next = Instant::now();
     let mut event = [0u8; 24];
+    let mut looked = Instant::now();
     loop {
+        if !IN_FRONT.load(Ordering::Relaxed) {
+            return;
+        }
         let wait = match held {
-            Held::None => LOOK.as_millis() as c_int,
+            Held::None => FRONT.as_millis() as c_int,
             Held::Key(_) => next.saturating_duration_since(Instant::now()).as_millis() as c_int,
         };
         let mut poll = libc::pollfd { fd: pad.file.as_raw_fd(), events: libc::POLLIN, revents: 0 };
@@ -206,7 +226,12 @@ fn read(pad: &Pad, keys: &Keys) {
                     keys.tap(key);
                     next = Instant::now() + REPEAT;
                 }
-                Held::None if !pad.steam && steam_came() => return,
+                Held::None if !pad.steam && looked.elapsed() >= LOOK => {
+                    looked = Instant::now();
+                    if steam_came() {
+                        return;
+                    }
+                }
                 Held::None => {}
             }
             continue;
