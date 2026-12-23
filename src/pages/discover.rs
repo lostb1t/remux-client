@@ -158,7 +158,7 @@ pub fn discover() -> AnyElement {
                                         _ => CardVariant::Poster,
                                     };
                                     // A name for the tests: `id:results-movies` and so on.
-                                    media_row(name.to_owned(), query, variant, Some(at), true, nav::open_media)
+                                    media_row(name.to_owned(), query, variant, Some(at), true, None, nav::open_media)
                                         .test_id(&format!("results-{}", name.to_lowercase()))
                                 },
                             ))))

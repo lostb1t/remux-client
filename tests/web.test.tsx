@@ -145,6 +145,46 @@ for (const size of sizes) {
     });
   }, 120_000);
 
+  // The title of a library's row on Home opens the library, as its tile under Media does.
+  test(`a row's title on Home opens its library (${size.name})`, async () => {
+    const app = await signedIn(size);
+    await shown(app, `row-title-${size.name}`, async () => {
+      const title = "id:row-title >> nth=0";
+      await app.waitFor(title, { timeout: 20_000 });
+      await app.wait(1_500);
+      await app.screenshot(`test-results/hero-home-${size.name}.png`);
+      await app.press(title);
+      await app.waitFor("label:Back", { timeout: 15_000 });
+      await app.wait(2_500);
+      await app.screenshot(`test-results/hero-library-${size.name}.png`);
+      await app.back();
+      await app.waitFor("label:Back", { state: "gone", timeout: 5_000 });
+      await app.waitFor(title);
+    });
+  }, 120_000);
+
+  // A title with a long line of genres keeps to the hero's margins (on a phone the line and the
+  // logo went past both sides of the screen).
+  test(`the hero's title and genres keep to its margins (${size.name})`, async () => {
+    const app = await signedIn(size);
+    await shown(app, `hero-margins-${size.name}`, async () => {
+      await go(app, "id:tab-discover");
+      await app.type("id:search", "Ray Gunn");
+      await app.submit("id:search");
+      const film = "id:results-movies >> label:/^Ray Gunn$/ >> nth=0";
+      await app.waitFor(film, { timeout: 20_000 });
+      await app.press(film);
+      // The page's own request is in: the genres with it.
+      const line = "text:/^Movie · 2026 · .+ · / >> nth=0";
+      await app.waitFor(line, { timeout: 20_000 });
+      await app.wait(1_000);
+      await app.screenshot(`test-results/hero-${size.name}.png`);
+      const at = app.layout(line);
+      if (!at) throw new Error("the genres have no layout");
+      if (at.x < 20 || at.x + at.width > size.width - 20) throw new Error(`the genres go from ${at.x} to ${at.x + at.width}, of ${size.width}`);
+    });
+  }, 120_000);
+
   test(`plays The Matrix (${size.name})`, async () => {
     const app = await signedIn(size);
     await shown(app, `matrix-${size.name}`, async () => {

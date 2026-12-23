@@ -4,9 +4,12 @@
 use nsh_base::theme;
 use nsh_core::keyboard::{KeyCapture, KeyEvent};
 use nsh_core::prelude::*;
+use nsh_icon::icon;
+use nsh_icon_phosphor::Phosphor;
 
 use crate::hooks::server;
 use crate::media::{CardVariant, Media};
+use crate::nav::{self, Route};
 use crate::server::{self as api, MediaQuery};
 use crate::tv_focus;
 use crate::ui::{self, tokens::is_tv};
@@ -99,10 +102,38 @@ pub fn row_skeletons() -> impl IntoElement {
     }))
 }
 
+/// A row's title: with `all`, a press opens the page with everything the row is of. For a finger or
+/// the mouse only: the keys and the remote go from row to row by the cards, past the titles.
+fn row_title(title: String, all: Option<Route>) -> AnyElement {
+    let label = text(title.clone()).text_xl().font_weight(FontWeight::SEMIBOLD).text_color(theme().foreground);
+    let Some(all) = all else {
+        return label.px_6().into_element();
+    };
+    view()
+        .self_start()
+        .max_w(relative(1.0))
+        .px_6()
+        .flex_row()
+        .items_center()
+        .gap_1()
+        .focusable(false)
+        .role(AccessibilityRole::Link)
+        .label(title)
+        .test_id("row-title")
+        .cursor_pointer()
+        .hover(|s| s.opacity(0.8))
+        .active(|s| s.opacity(0.6))
+        .on_press(move || nav::push(all.clone()))
+        .child(label.flex_shrink(1.0).min_w(px(0.0)).number_of_lines(1))
+        // What says it can be pressed; not on a TV, whose remote cannot.
+        .child((!is_tv()).then(|| icon(Phosphor::CaretRight).size(px(16.0)).text_color(theme().muted_foreground)))
+        .into_element()
+}
+
 /// A titled row of the items of `query`, in cards of `variant`: gone once it turns out to have
 /// nothing. `place` is its place among the rows of a page, for the remote (`None`: no stop of its
 /// own). `caption` puts the name and year under each card (music has them always).
-pub fn media_row(title: String, query: MediaQuery, variant: CardVariant, place: Option<usize>, caption: bool, on_open: impl Fn(Media) + Copy + 'static) -> View {
+pub fn media_row(title: String, query: MediaQuery, variant: CardVariant, place: Option<usize>, caption: bool, all: Option<Route>, on_open: impl Fn(Media) + Copy + 'static) -> View {
     let (width, height) = ui::card_size(variant);
     let focus = tv_focus::Scope::current();
     // The pages loaded so far: `None` until the first is in.
@@ -199,13 +230,7 @@ pub fn media_row(title: String, query: MediaQuery, variant: CardVariant, place: 
                 _ => {}
             }
         })
-        .child(
-            text(title)
-                .px_6()
-                .text_xl()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme().foreground),
-        )
+        .child(row_title(title, all))
         .child(
             when(move || !loaded(), move || {
                 view()

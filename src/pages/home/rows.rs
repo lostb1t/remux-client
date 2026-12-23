@@ -7,7 +7,8 @@ use nsh_core::prelude::*;
 use super::filters::{self, home_types};
 use crate::components::{media_row, row_skeletons};
 use crate::hooks::server;
-use crate::media::{CardVariant, Catalog, LibraryKind, Media, MediaType, Sort};
+use crate::media::{CardVariant, Catalog, CatalogId, LibraryKind, Media, MediaType, Sort};
+use crate::nav::Route;
 use crate::server::{self as api, MediaQuery};
 use crate::ui::tokens::is_tv;
 
@@ -77,7 +78,12 @@ fn catalog_rows(hide_watched: bool, on_open: impl Fn(Media) + Copy + 'static) ->
                 .hide_watched(hide_watched)
                 .latest(true)
                 .build();
-            media_row(catalog.title.clone(), query, catalog.card_variant, Some(at.get_untracked()), false, on_open)
+            // The library's page, as from its tile under Media; Next Up has none.
+            let all = match catalog.id {
+                CatalogId::Collection(id) => Some(Route::Library { id, name: catalog.title.clone() }),
+                _ => None,
+            };
+            media_row(catalog.title.clone(), query, catalog.card_variant, Some(at.get_untracked()), false, all, on_open)
         }))
 }
 
@@ -92,6 +98,6 @@ fn music_rows(on_open: impl Fn(Media) + Copy + 'static) -> impl IntoElement {
     ];
     view().gap_6().pt(px(80.0)).children(rows.into_iter().enumerate().map(move |(at, (title, kind, sort))| {
         let query = MediaQuery::builder().limit(15).types(vec![kind]).sort(sort).descending(true).build();
-        media_row(title.into(), query, CardVariant::Square, Some(at), false, on_open)
+        media_row(title.into(), query, CardVariant::Square, Some(at), false, None, on_open)
     }))
 }

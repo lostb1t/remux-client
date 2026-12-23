@@ -237,8 +237,12 @@ pub fn hero_item(media: Media, kind: HeroKind, autofocus: bool, on_open: impl Fn
                 .pointer_events(PointerEvents::BoxNone)
                 .child(show.map(|(series, name, season, number)| show_pill(show_link, series, name, season, number)))
                 .child(
+                    // No wider than the room between the margins: as wide as it on a phone (centered,
+                    // it grew with a long line of genres, past the screen, and the logo with it).
                     view()
                         .gap_2()
+                        .max_w(relative(1.0))
+                        .when(!wide, |v| v.w_full())
                         .when(kind == HeroKind::Home && !is_tv(), {
                             let open = open.clone();
                             move |v| v.on_press(open)
@@ -265,7 +269,8 @@ pub fn hero_item(media: Media, kind: HeroKind, autofocus: bool, on_open: impl Fn
                                 .flex_row()
                                 .items_center()
                                 .gap_4()
-                                .child(text(subtitle(&media)).text_sm().font_weight(FontWeight::MEDIUM).text_color(theme().foreground).number_of_lines(1))
+                                .max_w(relative(1.0))
+                                .child(text(subtitle(&media)).flex_shrink(1.0).min_w(px(0.0)).text_sm().font_weight(FontWeight::MEDIUM).text_color(theme().foreground).number_of_lines(1))
                                 .child(wide.then(|| ratings(&media))),
                         ),
                 )
@@ -377,6 +382,7 @@ fn show_pill(me: ElementRef, series: uuid::Uuid, name: String, season: Option<uu
     nsh_base::button()
         .element_ref(&me)
         .self_center()
+        .max_w(relative(1.0))
         .when(is_wide(), |b| b.self_start())
         .flex_row()
         .items_center()
@@ -397,7 +403,7 @@ fn show_pill(me: ElementRef, series: uuid::Uuid, name: String, season: Option<uu
             }
             crate::nav::push(crate::nav::Route::MediaDetail { media_type: MediaType::Series, id: series });
         })
-        .child(text(label).text_sm().font_weight(FontWeight::SEMIBOLD).number_of_lines(1))
+        .child(text(label).flex_shrink(1.0).min_w(px(0.0)).text_sm().font_weight(FontWeight::SEMIBOLD).number_of_lines(1))
         .child(icon(Phosphor::CaretRight).size(px(14.0)))
 }
 
