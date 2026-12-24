@@ -4791,7 +4791,7 @@ dependencies = [
 [[package]]
 name = "remux-macros"
 version = "0.0.0"
-source = "git+https://github.com/lostb1t/remux?branch=main#a726c42a5837831a09f3b3b59d003f38277a4bd2"
+source = "git+https://github.com/lostb1t/remux?branch=main#9b143cae0b632ad2e7615ad0fb67a28cf4c4cb6c"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4801,7 +4801,7 @@ dependencies = [
 [[package]]
 name = "remux-sdks"
 version = "0.0.0"
-source = "git+https://github.com/lostb1t/remux?branch=main#a726c42a5837831a09f3b3b59d003f38277a4bd2"
+source = "git+https://github.com/lostb1t/remux?branch=main#9b143cae0b632ad2e7615ad0fb67a28cf4c4cb6c"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4842,7 +4842,7 @@ dependencies = [
 [[package]]
 name = "remux-utils"
 version = "0.0.0"
-source = "git+https://github.com/lostb1t/remux?branch=main#a726c42a5837831a09f3b3b59d003f38277a4bd2"
+source = "git+https://github.com/lostb1t/remux?branch=main#9b143cae0b632ad2e7615ad0fb67a28cf4c4cb6c"
 dependencies = [
  "moka",
  "nutype",
