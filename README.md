@@ -85,7 +85,8 @@ versions too.
 | Web | Hosted at <https://app.remux.media>, as a Docker image, or as a zip (below) |
 | macOS | [Releases](../../releases): `remux-macos-<commit>.dmg` (not notarized: the first time, right-click the app and choose Open) |
 | Linux | [Releases](../../releases): `remux-linux-<commit>` as `.deb`, `.AppImage`, `.flatpak` or `.tar.gz` (mpv comes with each; see below for which one) |
-| iOS, Windows | Not yet: their players are still to come |
+| Windows | [Releases](../../releases): `remux-windows-<commit>.exe`, an installer (not signed: Windows warns the first time, choose More info, then Run anyway) |
+| iOS | Not yet: its player is still to come |
 
 On Linux, the `.deb`, AppImage and `.tar.gz` use the system's own libraries and need glibc 2.39
 and GTK 4.14 or later: Ubuntu 24.04, Debian 13 (trixie), Fedora 40 and newer. On an older system

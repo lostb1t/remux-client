@@ -41,6 +41,8 @@ libloading = "0.8"
 nsh-platform-macos = { version = "0.9.0", default-features = false, features = ["shader", "editor", "emoji-picker", "highlight", "math", "plot", "rich-editor", "term", "websocket", "updater", "svg"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
+# The video player's libmpv, loaded as the player starts: `player/mpv_windows.rs`.
+libloading = "0.8"
 nsh-platform-windows = { version = "0.9.0", default-features = false, features = ["shader", "editor", "emoji-picker", "highlight", "math", "plot", "rich-editor", "term", "websocket", "updater", "svg", "webp", "net"] }
 
 [target.'cfg(target_os = "android")'.dependencies]

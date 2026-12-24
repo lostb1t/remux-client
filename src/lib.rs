@@ -74,6 +74,13 @@ fn components(components: &nsh_platform_linux::Components) {
     linux::start();
 }
 
+/// The app's own native components on Windows: the video player (mpv).
+#[cfg(target_os = "windows")]
+#[native_components(windows)]
+fn components(components: &nsh_platform_windows::Components) {
+    player::mpv_windows::register(components);
+}
+
 /// The app's root: signs in, then shows the shell.
 #[component]
 pub fn App() -> impl IntoElement {

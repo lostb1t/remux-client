@@ -77,7 +77,7 @@ impl Capabilities {
         if !self.native {
             return false;
         }
-        if cfg!(any(target_os = "ios", target_os = "macos", target_os = "linux", windows_mpv)) {
+        if cfg!(any(target_os = "ios", target_os = "macos", target_os = "linux", target_os = "windows")) {
             return true;
         }
         cfg!(target_os = "android")
@@ -91,7 +91,7 @@ impl Capabilities {
         if !self.native {
             return false;
         }
-        if cfg!(any(target_os = "ios", target_os = "macos", target_os = "linux", windows_mpv)) {
+        if cfg!(any(target_os = "ios", target_os = "macos", target_os = "linux", target_os = "windows")) {
             return true;
         }
         cfg!(target_os = "android")
@@ -108,7 +108,7 @@ impl Capabilities {
         if !self.native {
             return false;
         }
-        if cfg!(any(target_os = "ios", target_os = "macos", target_os = "linux", windows_mpv)) {
+        if cfg!(any(target_os = "ios", target_os = "macos", target_os = "linux", target_os = "windows")) {
             return true;
         }
         let codec = codec.to_lowercase();
@@ -145,9 +145,9 @@ impl Capabilities {
             // The picture as it is where the screen shows HDR and the decoder takes it (HEVC 10
             // bits with HDR10 or HDR10+), unless it is turned off in the settings; else the
             // server makes it SDR (Remux's `hdr_output`).
-            // On a Mac and on Linux mpv maps HDR (and Dolby Vision) to what the screen shows itself,
+            // On a Mac, on Linux and on Windows mpv maps HDR (and Dolby Vision) to what the screen shows itself,
             // so the file plays as it is there too.
-            supports_hdr: (cfg!(any(target_os = "macos", target_os = "linux")) || hdr.hdr_output()) && !crate::settings::settings().hdr_off,
+            supports_hdr: (cfg!(any(target_os = "macos", target_os = "linux", target_os = "windows")) || hdr.hdr_output()) && !crate::settings::settings().hdr_off,
             native: true,
             h264_max: hdr.h264_max,
             hevc_max: hdr.hevc_max,
@@ -335,12 +335,12 @@ impl Capabilities {
         // With HDR on, the picture goes to the screen as it is. Dolby Vision files that have an
         // HDR10 (or HLG) layer to fall back on play as that, which a screen without Dolby Vision
         // shows as well. A file that has only Dolby Vision (profile 5) needs a decoder for Dolby
-        // Vision: mpv plays it (a Mac, Linux), and so does an Android device with a Dolby Vision
+        // Vision: mpv plays it (a Mac, Linux, Windows), and so does an Android device with a Dolby Vision
         // screen and such a decoder (`ExoView`: its decoder, tunneled). Elsewhere ExoPlayer plays
         // Dolby Vision on the HEVC decoders, which have only the layer under it, so a file with
         // nothing under it is left to the server.
         let decodes_dolby_vision = self.native
-            && (cfg!(any(target_os = "macos", target_os = "linux"))
+            && (cfg!(any(target_os = "macos", target_os = "linux", target_os = "windows"))
                 || (cfg!(target_os = "android") && {
                     let hdr = display_hdr();
                     hdr.dolby_vision && hdr.dolby_vision_decoder
