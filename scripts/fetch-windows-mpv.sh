@@ -20,6 +20,11 @@ if command -v sha256sum >/dev/null; then sum=$(sha256sum "$work/$name"); else su
 [[ "${sum%% *}" == "$SHA256" ]] || { echo "$name is not the file expected: ${sum%% *}" >&2; exit 1; }
 
 mkdir -p "$out"
-unzip -oq "$work/$name" libmpv-2.dll LICENSE.LGPL -d "$out"
+# (GitHub's Windows machines have 7-Zip and no unzip.)
+if command -v unzip >/dev/null; then
+  unzip -oq "$work/$name" libmpv-2.dll LICENSE.LGPL -d "$out"
+else
+  (cd "$out" && 7z x -y "$work/$name" libmpv-2.dll LICENSE.LGPL >/dev/null)
+fi
 mv "$out/LICENSE.LGPL" "$out/libmpv-LICENSE.txt"
 ls -la "$out"
