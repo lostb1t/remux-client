@@ -125,7 +125,7 @@ pub(crate) mod shared {
 
 /// The address the page was served from, where there is one: a web build served by the server
 /// itself signs in to it, as the dashboard did.
-fn origin() -> Option<String> {
+pub fn origin() -> Option<String> {
     #[cfg(target_arch = "wasm32")]
     {
         web_sys::window()?.location().origin().ok()
