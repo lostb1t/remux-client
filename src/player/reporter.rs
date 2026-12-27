@@ -10,6 +10,13 @@ use crate::sdks::{
 };
 use crate::server::JellyfinServer;
 
+// Active (not-yet-stopped) `Reporter` instances on this engine thread, so a `Stopped` report
+// from an outgoing track or episode does not trigger `downloads::sync` while a replacement
+// playback is already active.
+thread_local! {
+    static ACTIVE_PLAYBACKS: Cell<usize> = const { Cell::new(0) };
+}
+
 /// Tells the server how one playback is going.
 pub struct Reporter {
     server: Arc<JellyfinServer>,
@@ -18,8 +25,14 @@ pub struct Reporter {
     play_session_id: Option<String>,
     method: PlayMethod,
     stopped: Cell<bool>,
+    seq: Cell<u64>,
     /// The season and the show the item is in: what shows them is told when it stops.
     parents: Vec<Uuid>,
+}
+
+/// Whether any `Reporter` on this engine thread is still active (not yet stopped).
+pub(crate) fn has_active_playback() -> bool {
+    ACTIVE_PLAYBACKS.with(Cell::get) > 0
 }
 
 impl Reporter {
@@ -30,6 +43,7 @@ impl Reporter {
         play_session_id: Option<String>,
         method: PlayMethod,
     ) -> Self {
+        ACTIVE_PLAYBACKS.with(|active| active.set(active.get() + 1));
         Self {
             server,
             item_id,
@@ -37,6 +51,7 @@ impl Reporter {
             play_session_id,
             method,
             stopped: Cell::new(false),
+            seq: Cell::new(0),
             parents: Vec::new(),
         }
     }
@@ -74,8 +89,11 @@ impl Reporter {
         if self.stopped.get() {
             return;
         }
+        let seq = self.seq.get() + 1;
+        self.seq.set(seq);
         if matches!(stage, Stage::Stopped) {
             self.stopped.set(true);
+            ACTIVE_PLAYBACKS.with(|active| active.set(active.get().saturating_sub(1)));
         }
         let info = self.info(position_ms, paused, audio, subtitle);
         let api = self.server.api();
@@ -84,6 +102,9 @@ impl Reporter {
             Stage::Progress => api.execute(ReportPlaybackProgress(info)).await,
             Stage::Stopped => api.execute(ReportPlaybackStopped(info)).await,
         };
+        if !matches!(stage, Stage::Stopped) && (self.stopped.get() || self.seq.get() != seq) {
+            return;
+        }
         match result {
             // Offline: a download keeps where it was, to tell the server later (`downloads::sync`).
             Err(err) => {
@@ -98,7 +119,10 @@ impl Reporter {
             }
             Ok(_) => {
                 crate::downloads::sent(self.item_id);
-                if crate::downloads::has_unsent() {
+                if matches!(stage, Stage::Stopped)
+                    && !has_active_playback()
+                    && crate::downloads::has_unsent()
+                {
                     let server = self.server.clone();
                     nsh_core::prelude::spawn(async move {
                         crate::downloads::sync(server).await;
@@ -120,22 +144,404 @@ impl Reporter {
     }
 }
 
+impl Drop for Reporter {
+    fn drop(&mut self) {
+        if !self.stopped.get() {
+            ACTIVE_PLAYBACKS.with(|active| active.set(active.get().saturating_sub(1)));
+        }
+    }
+}
+
 fn should_record_unsent(err: &crate::sdks::ApiError) -> bool {
-    matches!(err, crate::sdks::ApiError::Unreachable(_) | crate::sdks::ApiError::Http { status: 500..=599, .. })
+    matches!(
+        err,
+        crate::sdks::ApiError::Unreachable(_)
+            | crate::sdks::ApiError::Unauthorized
+            | crate::sdks::ApiError::Http { status: 500..=599, .. }
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::downloads::{Download, State};
+    use crate::player::engine::StreamKind;
+    use crate::player::stream::ResolvedStream;
     use crate::sdks::ApiError;
+    use crate::session::Stored;
+
+    fn test_download(id: Uuid, user_id: Uuid, unsent: Option<f64>) -> Download {
+        Download {
+            id,
+            user_id,
+            item: serde_json::json!({}),
+            stream: ResolvedStream {
+                item_id: id,
+                source_id: Uuid::new_v4(),
+                url: "file:///tmp/video".into(),
+                kind: StreamKind::Direct,
+                method: PlayMethod::DirectPlay,
+                play_session_id: None,
+                duration_ms: 0.0,
+                audio: None,
+                subtitle: None,
+                audio_tracks: vec![],
+                subtitle_tracks: vec![],
+                segments: vec![],
+                dolby_vision: false,
+                container: None,
+            },
+            folder: "/tmp/nonexistent-reporter-test".into(),
+            picture: None,
+            job: 1,
+            state: State::Done,
+            bytes: 0,
+            total: 0,
+            added_ms: 1.0,
+            unsent,
+        }
+    }
+
+    fn test_server(user_id: Uuid) -> Arc<JellyfinServer> {
+        Arc::new(
+            JellyfinServer::from_stored(Stored {
+                server_id: "test-server".into(),
+                name: "Test".into(),
+                address: "http://remux.test".into(),
+                token: "test-token".into(),
+                user_id,
+                username: "tester".into(),
+            })
+            .unwrap(),
+        )
+    }
+
+    fn stub_status(status: u16) -> nsh_testing::StubResponse {
+        let mut resp = nsh_testing::StubResponse::default();
+        resp.status = status;
+        resp
+    }
 
     #[test]
     fn retryable_errors_record_unsent_progress() {
         assert!(should_record_unsent(&ApiError::Unreachable("offline".into())));
+        assert!(should_record_unsent(&ApiError::Unauthorized));
         assert!(should_record_unsent(&ApiError::Http { status: 500, path: "/Sessions/Playing/Progress".into() }));
         assert!(should_record_unsent(&ApiError::Http { status: 502, path: "/Sessions/Playing/Stopped".into() }));
         assert!(should_record_unsent(&ApiError::Http { status: 503, path: "/Sessions/Playing/Progress".into() }));
-        assert!(!should_record_unsent(&ApiError::Unauthorized));
         assert!(!should_record_unsent(&ApiError::Http { status: 404, path: "/Sessions/Playing/Progress".into() }));
+    }
+
+    #[test]
+    fn report_only_syncs_other_downloads_after_stopped() {
+        use std::rc::Rc;
+        use std::time::Duration;
+
+        use nsh_core::platform::{Idiom, Os};
+        use nsh_core::prelude::*;
+        use nsh_engine::EngineConfig;
+        use nsh_testing::{Headless, StubNetwork, windowed_root};
+
+        let _lock = crate::downloads::SYNC_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+
+        #[component]
+        fn Dummy() -> impl IntoElement {
+            let user_id = Uuid::new_v4();
+            let playing_id = Uuid::new_v4();
+            let other_id = Uuid::new_v4();
+            crate::downloads::set_for_test(vec![test_download(other_id, user_id, Some(42_000.0))]);
+
+            let server = test_server(user_id);
+            let reporter = Rc::new(Reporter::new(
+                server,
+                playing_id,
+                Uuid::new_v4(),
+                Some("sess-1".into()),
+                PlayMethod::DirectPlay,
+            ));
+
+            let phase = signal(SharedString::from("starting"));
+            {
+                let reporter = reporter.clone();
+                spawn(async move {
+                    reporter.report(Stage::Start, 0.0, false, None, None).await;
+                    reporter.report(Stage::Progress, 5_000.0, false, None, None).await;
+                    phase.set(SharedString::from("mid-done"));
+                });
+            }
+
+            let stop_reporter = reporter.clone();
+            view()
+                .child(text(move || {
+                    let unsent = crate::downloads::of(other_id).and_then(|d| d.unsent);
+                    SharedString::from(format!("{}={unsent:?}", phase.get()))
+                }))
+                .child(
+                    view()
+                        .on_press(move || {
+                            let reporter = stop_reporter.clone();
+                            spawn(async move {
+                                reporter.report(Stage::Stopped, 10_000.0, true, None, None).await;
+                                phase.set(SharedString::from("stop-done"));
+                            });
+                        })
+                        .child(text("Stop")),
+                )
+        }
+
+        let network = Arc::new(StubNetwork::new([(
+            "POST http://remux.test/*".to_owned(),
+            stub_status(204),
+        )]));
+        let mut cfg = EngineConfig::new(windowed_root::<Dummy>());
+        cfg.environment.os = Os::Web;
+        cfg.environment.idiom = Idiom::Desktop;
+        cfg.network = Some(network.clone());
+
+        let mut app = Headless::start(cfg).unwrap();
+        app.wait_for("mid-done=Some(42000.0)").expect("start/progress must leave other unsent intact");
+        let _ = app.wait(Duration::from_millis(100));
+        let mid_requests = network.requests();
+        assert_eq!(
+            mid_requests.len(),
+            2,
+            "only Start and Progress should be sent before Stopped; got: {:?}",
+            mid_requests.iter().map(|r| &r.url).collect::<Vec<_>>()
+        );
+        assert!(mid_requests[0].url.ends_with("/sessions/playing"));
+        assert!(mid_requests[1].url.ends_with("/sessions/playing/progress"));
+
+        app.press("Stop").unwrap();
+        app.wait_for("stop-done=None").expect("Stopped should trigger downloads::sync and clear other unsent");
+        let all_requests = network.requests();
+        assert_eq!(
+            all_requests.len(),
+            5,
+            "expected Start + Progress + Stopped + sync(Start + Stopped); got: {:?}",
+            all_requests.iter().map(|r| &r.url).collect::<Vec<_>>()
+        );
+        assert!(all_requests[2].url.ends_with("/sessions/playing/stopped"));
+        assert!(all_requests[3].url.ends_with("/sessions/playing"));
+        assert!(all_requests[4].url.ends_with("/sessions/playing/stopped"));
+    }
+
+    #[test]
+    fn report_keeps_unsent_position_on_unauthorized() {
+        use std::rc::Rc;
+
+        use nsh_core::platform::{Idiom, Os};
+        use nsh_core::prelude::{IntoElement, SharedString, component, signal, spawn, text};
+        use nsh_engine::EngineConfig;
+        use nsh_testing::{Headless, StubNetwork, windowed_root};
+
+        #[component]
+        fn Dummy() -> impl IntoElement {
+            let user_id = Uuid::new_v4();
+            let dl_id = Uuid::new_v4();
+            crate::downloads::set_for_test(vec![test_download(dl_id, user_id, None)]);
+
+            let server = test_server(user_id);
+            let reporter = Rc::new(Reporter::new(
+                server,
+                dl_id,
+                Uuid::new_v4(),
+                Some("sess-401".into()),
+                PlayMethod::DirectPlay,
+            ));
+
+            let status = signal(SharedString::from("pending"));
+            spawn(async move {
+                reporter.report(Stage::Progress, 12_000.0, false, None, None).await;
+                let after_progress = crate::downloads::of(dl_id).and_then(|d| d.unsent);
+                reporter.report(Stage::Stopped, 12_500.0, true, None, None).await;
+                let after_stop = crate::downloads::of(dl_id).and_then(|d| d.unsent);
+                status.set(SharedString::from(format!("{after_progress:?}/{after_stop:?}")));
+            });
+
+            text(move || status.get())
+        }
+
+        let network = Arc::new(StubNetwork::new([(
+            "POST http://remux.test/*".to_owned(),
+            stub_status(401),
+        )]));
+        let mut cfg = EngineConfig::new(windowed_root::<Dummy>());
+        cfg.environment.os = Os::Web;
+        cfg.environment.idiom = Idiom::Desktop;
+        cfg.network = Some(network);
+
+        let mut app = Headless::start(cfg).unwrap();
+        app.wait_for("Some(12000.0)/Some(12500.0)")
+            .expect("Unauthorized (401) should retain both progress and final stop position");
+    }
+
+    #[test]
+    fn report_does_not_sync_while_another_playback_is_active() {
+        use std::rc::Rc;
+        use std::time::Duration;
+
+        use nsh_core::platform::{Idiom, Os};
+        use nsh_core::prelude::*;
+        use nsh_engine::EngineConfig;
+        use nsh_testing::{Headless, StubNetwork, windowed_root};
+
+        let _lock = crate::downloads::SYNC_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+
+        #[component]
+        fn Dummy() -> impl IntoElement {
+            let user_id = Uuid::new_v4();
+            let other_id = Uuid::new_v4();
+            crate::downloads::set_for_test(vec![test_download(other_id, user_id, Some(42_000.0))]);
+
+            let server = test_server(user_id);
+            let outgoing = Rc::new(Reporter::new(
+                server.clone(),
+                Uuid::new_v4(),
+                Uuid::new_v4(),
+                Some("sess-old".into()),
+                PlayMethod::DirectPlay,
+            ));
+            let incoming = Rc::new(Reporter::new(
+                server,
+                Uuid::new_v4(),
+                Uuid::new_v4(),
+                Some("sess-new".into()),
+                PlayMethod::DirectPlay,
+            ));
+
+            let phase = signal(SharedString::from("switching"));
+            spawn(async move {
+                outgoing.report(Stage::Stopped, 10_000.0, false, None, None).await;
+                phase.set(SharedString::from("first-stopped"));
+            });
+
+            view()
+                .child(text(move || {
+                    let unsent = crate::downloads::of(other_id).and_then(|d| d.unsent);
+                    SharedString::from(format!("{}={unsent:?}", phase.get()))
+                }))
+                .child(
+                    view()
+                        .on_press(move || {
+                            let incoming = incoming.clone();
+                            spawn(async move {
+                                incoming.report(Stage::Stopped, 20_000.0, true, None, None).await;
+                                phase.set(SharedString::from("second-stopped"));
+                            });
+                        })
+                        .child(text("StopNext")),
+                )
+        }
+
+        let network = Arc::new(StubNetwork::new([(
+            "POST http://remux.test/*".to_owned(),
+            stub_status(204),
+        )]));
+        let mut cfg = EngineConfig::new(windowed_root::<Dummy>());
+        cfg.environment.os = Os::Web;
+        cfg.environment.idiom = Idiom::Desktop;
+        cfg.network = Some(network.clone());
+
+        let mut app = Headless::start(cfg).unwrap();
+        app.wait_for("first-stopped=Some(42000.0)")
+            .expect("stopping outgoing track must not sync while replacement playback is active");
+        let _ = app.wait(Duration::from_millis(50));
+        assert_eq!(network.requests().len(), 1, "only outgoing Stopped should be sent while next playback is active");
+
+        app.press("StopNext").unwrap();
+        app.wait_for("second-stopped=None")
+            .expect("stopping the last active playback should sync other downloads");
+        assert_eq!(network.requests().len(), 4, "expected outgoing Stopped + incoming Stopped + sync(Start + Stopped)");
+    }
+
+    #[test]
+    fn stale_progress_response_does_not_clear_failed_stop_position() {
+        use std::rc::Rc;
+        use std::sync::Mutex;
+
+        use nsh_core::platform::{Idiom, Os};
+        use nsh_core::prelude::*;
+        use nsh_engine::EngineConfig;
+        use nsh_testing::{Headless, StubNetwork, StubReply, StubRoute, windowed_root};
+
+        let held_progress: Arc<Mutex<Option<StubReply>>> = Arc::new(Mutex::new(None));
+        let held_for_handler = held_progress.clone();
+        let (progress_seen_tx, progress_seen_rx) = std::sync::mpsc::channel::<()>();
+        let progress_seen_tx = Mutex::new(Some(progress_seen_tx));
+
+        let network = Arc::new(StubNetwork::new([(
+            "POST http://remux.test/*".to_owned(),
+            StubRoute::Handler(Arc::new(move |req, reply| {
+                if req.url.ends_with("/sessions/playing/progress") {
+                    *held_for_handler.lock().unwrap() = Some(reply);
+                    if let Some(tx) = progress_seen_tx.lock().unwrap().take() {
+                        let _ = tx.send(());
+                    }
+                } else {
+                    reply.send(stub_status(500));
+                }
+            })),
+        )]));
+
+        #[component]
+        fn Dummy() -> impl IntoElement {
+            let user_id = Uuid::new_v4();
+            let dl_id = Uuid::new_v4();
+            crate::downloads::set_for_test(vec![test_download(dl_id, user_id, None)]);
+
+            let server = test_server(user_id);
+            let reporter = Rc::new(Reporter::new(
+                server,
+                dl_id,
+                Uuid::new_v4(),
+                Some("sess-stale".into()),
+                PlayMethod::DirectPlay,
+            ));
+
+            let progress_done = signal(false);
+            let stop_done = signal(false);
+            {
+                let reporter = reporter.clone();
+                spawn(async move {
+                    reporter.report(Stage::Progress, 10_000.0, false, None, None).await;
+                    progress_done.set(true);
+                });
+            }
+
+            view()
+                .child(text(move || {
+                    let unsent = crate::downloads::of(dl_id).and_then(|d| d.unsent);
+                    SharedString::from(format!("s={},p={},u={unsent:?}", stop_done.get(), progress_done.get()))
+                }))
+                .child(
+                    view()
+                        .on_press(move || {
+                            let reporter = reporter.clone();
+                            spawn(async move {
+                                reporter.report(Stage::Stopped, 12_500.0, true, None, None).await;
+                                stop_done.set(true);
+                            });
+                        })
+                        .child(text("FailStop")),
+                )
+        }
+
+        let mut cfg = EngineConfig::new(windowed_root::<Dummy>());
+        cfg.environment.os = Os::Web;
+        cfg.environment.idiom = Idiom::Desktop;
+        cfg.network = Some(network);
+
+        let mut app = Headless::start(cfg).unwrap();
+        progress_seen_rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("Progress request should be in flight");
+        app.press("FailStop").unwrap();
+        app.wait_for("s=true,p=false,u=Some(12500.0)")
+            .expect("failed Stopped should record final position");
+
+        // Now resolve the earlier in-flight Progress request with 204 OK.
+        held_progress.lock().unwrap().take().expect("held Progress reply").send(stub_status(204));
+        app.wait_for("s=true,p=true,u=Some(12500.0)")
+            .expect("stale Progress Ok must not clear failed Stopped position");
     }
 }

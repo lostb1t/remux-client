@@ -243,6 +243,14 @@ pub fn host() -> AnyElement {
     }
 }
 
+#[cfg(test)]
+pub(crate) static SYNC_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(test)]
+pub(crate) fn set_for_test(downloads: Vec<Download>) {
+    list().set(List(downloads));
+}
+
 /// Downloads `version` of `media` (a film or an episode; else the server's first version): its
 /// file, subtitles and picture. Errs when it
 /// can't be started (the server, the storage); how the file comes shows on [`of`].
@@ -484,6 +492,21 @@ pub fn sent(id: Uuid) {
     }
 }
 
+/// Clears `unsent` for `id` only if it still matches `position_ms`, so a newer offline position
+/// recorded while [`sync`] was in flight is not erased.
+fn sent_if(id: Uuid, position_ms: f64) {
+    let matches = |download: &Download| {
+        download.id == id && download.unsent.is_some_and(|at| at.to_bits() == position_ms.to_bits())
+    };
+    if list().with_untracked(|list| list.0.iter().any(matches)) {
+        change(|downloads| {
+            if let Some(download) = downloads.iter_mut().find(|download| matches(download)) {
+                download.unsent = None;
+            }
+        });
+    }
+}
+
 /// Tells `server` where the downloads of its user were left while it could not be told: as a
 /// playback that started and stopped there, which sets the position and whether it is watched.
 pub async fn sync(server: Arc<JellyfinServer>) {
@@ -499,6 +522,9 @@ pub async fn sync(server: Arc<JellyfinServer>) {
             .collect()
     });
     for (id, source, at) in unsent {
+        if crate::player::reporter::has_active_playback() {
+            break;
+        }
         let info = sdks::PlaybackInfo {
             item_id: id,
             media_source_id: Some(source.simple().to_string()),
@@ -509,12 +535,17 @@ pub async fn sync(server: Arc<JellyfinServer>) {
         };
         let api = server.api();
         let told = match api.execute(sdks::ReportPlaybackStart(info.clone())).await {
-            Ok(_) => api.execute(sdks::ReportPlaybackStopped(info)).await.is_ok(),
+            Ok(_) => {
+                if crate::player::reporter::has_active_playback() {
+                    break;
+                }
+                api.execute(sdks::ReportPlaybackStopped(info)).await.is_ok()
+            }
             Err(_) => false,
         };
         if told {
             log::info!("download {id}: told the server where it was left offline");
-            sent(id);
+            sent_if(id, at);
             crate::user_data::changed([Some(id)]);
         }
     }
@@ -590,5 +621,94 @@ mod tests {
         cfg.environment.idiom = Idiom::Desktop;
         let mut app = Headless::start(cfg).unwrap();
         assert!(app.wait_for("throttled-ok").is_ok());
+    }
+
+    #[test]
+    fn sync_preserves_newer_unsent_position_recorded_in_flight() {
+        use std::sync::Mutex;
+
+        use nsh_core::platform::{Idiom, Os};
+        use nsh_core::prelude::{IntoElement, SharedString, component, signal, spawn, text};
+        use nsh_engine::EngineConfig;
+        use nsh_testing::{Headless, StubNetwork, StubReply, StubResponse, StubRoute, windowed_root};
+
+        let _lock = SYNC_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let held_stop: Arc<Mutex<Option<StubReply>>> = Arc::new(Mutex::new(None));
+        let held_for_handler = held_stop.clone();
+
+        let (stop_seen_tx, stop_seen_rx) = std::sync::mpsc::channel::<()>();
+        let stop_seen_tx = Mutex::new(Some(stop_seen_tx));
+
+        let network = Arc::new(StubNetwork::new([(
+            "POST http://remux.test/*".to_owned(),
+            StubRoute::Handler(Arc::new(move |req, reply| {
+                if req.url.ends_with("/sessions/playing/stopped") {
+                    *held_for_handler.lock().unwrap() = Some(reply);
+                    if let Some(tx) = stop_seen_tx.lock().unwrap().take() {
+                        let _ = tx.send(());
+                    }
+                } else {
+                    let mut ok = StubResponse::default();
+                    ok.status = 204;
+                    reply.send(ok);
+                }
+            })),
+        )]));
+
+        #[component]
+        fn Dummy() -> impl IntoElement {
+            let user_id = Uuid::new_v4();
+            let id = Uuid::new_v4();
+            let mut dl = dummy_download(id, State::Done);
+            dl.user_id = user_id;
+            dl.unsent = Some(10_000.0);
+            super::list().set(List(vec![dl]));
+
+            let server = Arc::new(
+                JellyfinServer::from_stored(crate::session::Stored {
+                    server_id: "srv".into(),
+                    name: "Test".into(),
+                    address: "http://remux.test".into(),
+                    token: "tok".into(),
+                    user_id,
+                    username: "tester".into(),
+                })
+                .unwrap(),
+            );
+
+            let status = signal(SharedString::from("syncing"));
+            spawn(async move {
+                sync(server).await;
+                let kept = of(id).and_then(|d| d.unsent);
+                status.set(SharedString::from(format!("done={kept:?}")));
+            });
+
+            view()
+                .child(text(move || status.get()))
+                .child(
+                    view()
+                        .on_press(move || {
+                            unsent_final(id, 50_000.0);
+                        })
+                        .child(text("Update")),
+                )
+        }
+
+        let mut cfg = EngineConfig::new(windowed_root::<Dummy>());
+        cfg.environment.os = Os::Web;
+        cfg.environment.idiom = Idiom::Desktop;
+        cfg.network = Some(network);
+
+        let mut app = Headless::start(cfg).unwrap();
+        stop_seen_rx.recv_timeout(std::time::Duration::from_secs(5)).expect("sync should send Stopped");
+        // While sync's Stopped request is still in flight, record a newer offline position.
+        app.press("Update").unwrap();
+        // Now complete the in-flight sync Stopped request with 204.
+        let mut ok = StubResponse::default();
+        ok.status = 204;
+        held_stop.lock().unwrap().take().expect("held reply").send(ok);
+
+        app.wait_for("done=Some(50000.0)")
+            .expect("sync completion must not erase a newer offline position recorded while in flight");
     }
 }
