@@ -19,6 +19,8 @@ struct Target(Option<Media>);
 
 /// Opens the menu of `media`, over whatever shows.
 pub fn open_item_menu(media: Media) {
+    // Not a card's, unless the card says so after this (`tv_focus::menu_from`).
+    crate::tv_focus::menu_from(None);
     global::<Target>().set(Target(Some(media)));
 }
 

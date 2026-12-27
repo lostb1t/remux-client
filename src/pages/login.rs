@@ -1,5 +1,6 @@
 //! Signing in (Remux's `LoginView`): a server, a user and a password; or Quick Connect, a code
-//! another device that is signed in approves; or an account that was signed in on this device.
+//! another device that is signed in approves; or an account that was signed in on this device. The
+//! web app served by a server signs in to that one, and does not ask for its address.
 
 use std::time::Duration;
 
@@ -8,6 +9,7 @@ use nsh_core::prelude::*;
 use nsh_icon_phosphor::Phosphor;
 
 use crate::hooks::set_session;
+use crate::sdks;
 use crate::server::{JellyfinServer, QuickConnectRequest};
 use crate::session;
 use crate::ui::{self, FieldKind, Size, Variant};
@@ -20,6 +22,18 @@ pub fn login() -> impl IntoElement {
     let error = signal(None::<String>);
     let loading = signal(false);
     let code = signal(None::<String>);
+    // The server this page comes from, on the web: there is no address to ask for then. `None`
+    // while it is being asked, `Some(None)` when it is none.
+    let serving = signal((session::origin().is_none()).then_some(None::<String>));
+    if serving.get_untracked().is_none() {
+        spawn(async move {
+            let found = sdks::serving().await;
+            if let Some((address, _)) = &found {
+                host.set(address.clone());
+            }
+            serving.set(Some(found.map(|(_, name)| name)));
+        });
+    }
     // A Quick Connect that was started, so a new one or Cancel ends the one before.
     let attempt = stored(0u32);
 
@@ -123,7 +137,12 @@ pub fn login() -> impl IntoElement {
                     let (host_field, user_field, password_field, log_in_button) = (element_ref(), element_ref(), element_ref(), element_ref());
                     view()
                         .gap_3()
-                        .child(ui::field_then(FieldKind::Url, host, "Server URL", host_field, user_field))
+                        .child(dynamic(move || match serving.get() {
+                            // Its name, in place of the field.
+                            Some(Some(name)) => ui::menu_note(name).text_center().into_element(),
+                            Some(None) => ui::field_then(FieldKind::Url, host, "Server URL", host_field, user_field).into_element(),
+                            None => view().into_element(),
+                        }))
                         .child(ui::field_then(FieldKind::Username, username, "Username", user_field, password_field))
                         .child(ui::field_named(FieldKind::Password, password, "Password", move |_| {
                             log_in_button.focus();

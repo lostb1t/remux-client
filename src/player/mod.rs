@@ -9,6 +9,8 @@ pub mod exo;
 pub mod mpv_mac;
 #[cfg(target_os = "linux")]
 pub mod mpv_linux;
+#[cfg(target_os = "windows")]
+pub mod mpv_windows;
 pub mod reporter;
 #[cfg(target_arch = "wasm32")]
 pub mod shaka;

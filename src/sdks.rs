@@ -171,6 +171,29 @@ pub async fn public_info(host: &str) -> Option<serde_json::Value> {
     serde_json::from_slice(&response.body).ok()
 }
 
+/// The server the page itself comes from (the web app only), if it is one: its address and its
+/// name. A web server of only the app has no such answer, or gives its index page for any address.
+pub async fn serving() -> Option<(String, String)> {
+    let origin = crate::session::origin()?;
+    // Not for long: the login page waits for it.
+    let info = {
+        let asked = std::pin::pin!(public_info(&origin));
+        let late = std::pin::pin!(nsh_core::prelude::timer(std::time::Duration::from_secs(4)));
+        match futures::future::select(asked, late).await {
+            futures::future::Either::Left((info, _)) => info?,
+            futures::future::Either::Right(_) => return None,
+        }
+    };
+    let name = server_name(&info)?;
+    Some((origin, name))
+}
+
+/// What a server's public info calls it; `None` when it is not that of a Jellyfin or Remux server.
+fn server_name(info: &serde_json::Value) -> Option<String> {
+    info["Id"].as_str()?;
+    Some(info["ServerName"].as_str().filter(|name| !name.is_empty()).unwrap_or("This server").to_owned())
+}
+
 /// `GET /UserViews`: the libraries a user sees, in the order the server wants them.
 #[derive(Debug, Clone)]
 pub struct GetUserViews {
@@ -465,5 +488,19 @@ impl Endpoint for RemoveFromPlaylist {
             entry_ids: &'a str,
         }
         Query { entry_ids: &self.entry_id }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::server_name;
+    use serde_json::json;
+
+    #[test]
+    fn a_server_is_known_by_its_public_info() {
+        assert_eq!(server_name(&json!({ "Id": "1", "ServerName": "Home" })).as_deref(), Some("Home"));
+        assert_eq!(server_name(&json!({ "Id": "1" })).as_deref(), Some("This server"));
+        assert_eq!(server_name(&json!({ "ServerName": "Home" })), None);
+        assert_eq!(server_name(&json!("index")), None);
     }
 }

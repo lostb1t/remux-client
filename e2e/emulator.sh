@@ -48,6 +48,12 @@ case "${1:-start}" in
         # while the first flow installs its driver. Give it a minute.
         sleep 45
         adb wait-for-device
+        # Google's home screen puts its own tips over the app in the middle of a flow ("Buy and
+        # rent movies on your TV"): it is off, and Android shows its empty one instead.
+        if [ "$kind" = tv ]; then
+          timeout 60 adb shell pm disable-user --user 0 com.google.android.tvlauncher \
+            || echo "Google's home screen is still on" >&2
+        fi
         echo "the emulator has booted"
         exit 0
       fi

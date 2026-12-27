@@ -11,6 +11,7 @@
     "usesCleartextTraffic": true,
     "libraries": [
       "android/out/classes.dex",
+      "android/out/tv.aar",
       "android/libs/annotation-experimental-1.3.1.aar",
       "android/libs/exifinterface-1.3.6.aar",
       "android/libs/media3-common-1.11.1.aar",

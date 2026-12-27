@@ -19,3 +19,10 @@ libs=""
 for j in out/classpath/*.jar; do libs="$libs --classpath $j"; done
 "$tools/d8" --lib "$jar" $libs --min-api 26 --output out $(find out/classes -name '*.class')
 ls out/classes.dex
+# What the app does without on a TV (tv/AndroidManifest.xml), as a library with nothing else in it.
+mkdir -p out/tv/empty
+cp tv/AndroidManifest.xml out/tv/
+: > out/tv/R.txt
+"$JAVA_HOME/bin/jar" cfM out/tv/classes.jar -C out/tv/empty .
+(cd out/tv && zip -q -X ../tv.aar AndroidManifest.xml classes.jar R.txt)
+ls out/tv.aar

@@ -457,7 +457,7 @@ impl JellyfinServer {
                 watchlist,
             })
             .await?;
-        crate::user_data::changed([Some(media.id), media.series_id, media.season_id]);
+        crate::user_data::marked([Some(media.id), media.series_id, media.season_id], crate::user_data::Mark::Watchlist(watchlist));
         Ok(())
     }
 
@@ -469,7 +469,7 @@ impl JellyfinServer {
                 favorite,
             })
             .await?;
-        crate::user_data::changed([Some(media.id), media.series_id, media.season_id]);
+        crate::user_data::marked([Some(media.id), media.series_id, media.season_id], crate::user_data::Mark::Favorite(favorite));
         Ok(())
     }
 
@@ -964,10 +964,16 @@ impl JellyfinServer {
             _ => q.parent,
         };
 
+        let mut types: Vec<sdks::MediaType> = q.types.iter().cloned().map(Into::into).collect();
+        // The films of a library are also its videos: the recordings of live TV, home videos.
+        if q.parent.is_some() && q.types.contains(&media::MediaType::Movie) {
+            types.push(sdks::MediaType::Video);
+        }
+
         let res = self
             .client
             .execute(GetItems(GetItemsQuery {
-                include_item_types: Some(q.types.iter().cloned().map(Into::into).collect()),
+                include_item_types: Some(types),
                 recursive: q.recursive,
                 parent_id,
                 limit: Some(q.limit),

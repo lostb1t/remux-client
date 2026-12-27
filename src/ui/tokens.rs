@@ -118,11 +118,11 @@ pub fn is_tv() -> bool {
 
 /// What "Automatic" takes for a TV: an Android TV (or one NSH says is a TV); Steam's Game Mode (a
 /// Steam Deck, Steam on a TV: driven with a controller, whose buttons Steam turns into the
-/// arrows, Enter and Escape a remote gives); a screen that is a TV (`screen`: 40 inches or more,
-/// or named a TV), looked at once.
+/// arrows, Enter and Escape a remote gives); Plasma Bigscreen, KDE's desktop for a TV; a screen
+/// that is a TV (`screen`: 40 inches or more, or named a TV), looked at once.
 pub fn automatic_tv() -> bool {
     static SCREEN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    idiom() == Idiom::Tv || game_mode() || *SCREEN.get_or_init(crate::screen::on_tv)
+    idiom() == Idiom::Tv || game_mode() || bigscreen() || *SCREEN.get_or_init(crate::screen::on_tv)
 }
 
 /// Keys drive the app now: a remote, a keyboard, a controller. Always on a TV; elsewhere while the
@@ -149,6 +149,18 @@ pub fn game_mode() -> bool {
     *GAME_MODE.get_or_init(|| {
         cfg!(target_os = "linux") && std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktop| desktop.eq_ignore_ascii_case("gamescope"))
     })
+}
+
+/// Plasma Bigscreen, KDE's desktop for a TV. Its session is named `KDE` as the desktop's is; what it
+/// has of its own is `PLASMA_PLATFORM=mediacenter`, by which KDE's own programs know it too.
+pub fn bigscreen() -> bool {
+    static BIGSCREEN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *BIGSCREEN.get_or_init(|| cfg!(target_os = "linux") && std::env::var("PLASMA_PLATFORM").is_ok_and(|platform| is_mediacenter(&platform)))
+}
+
+/// `PLASMA_PLATFORM` (one or more, with a `:` between them) has Bigscreen's.
+fn is_mediacenter(platform: &str) -> bool {
+    platform.split(':').any(|one| one.eq_ignore_ascii_case("mediacenter"))
 }
 
 /// How wide the TV's layout is, in points: what a 1080p TV at 1.5 times its pixels gives. A TV
@@ -212,5 +224,18 @@ pub fn bottom_room(base: f32) -> impl Fn() -> Points + Copy + 'static {
     move || {
         let music = !is_tv() && crate::music::queue().with(|queue| queue.index.is_some());
         px(base + if music { 76.0 } else { 0.0 })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bigscreen_is_known_by_its_platform() {
+        assert!(is_mediacenter("mediacenter"));
+        assert!(is_mediacenter("desktop:mediacenter"));
+        assert!(!is_mediacenter("desktop"));
+        assert!(!is_mediacenter(""));
     }
 }

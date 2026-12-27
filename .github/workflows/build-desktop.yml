@@ -4,7 +4,7 @@ name: Build Desktop
 # workflows use this one and take the `desktop-<os>` artifacts. On a Mac the video player is mpv
 # (the `RemuxMpv` framework, built here and put into the app); on Linux it is mpv too, a libmpv built
 # here (scripts/build-linux-mpv.sh) that goes in the app's `lib/`, loaded as the player starts; on
-# Windows the app plays nothing yet (PLAN.md). What goes on a release: a .dmg (macOS), an installer
+# Windows mpv as well, its own release's libmpv (scripts/fetch-windows-mpv.sh), beside the app. What goes on a release: a .dmg (macOS), an installer
 # .exe (Windows), and a .tar.gz, .deb, AppImage and Flatpak (Linux).
 on:
   workflow_call:
@@ -159,6 +159,20 @@ jobs:
       - name: Put the mpv framework into the app (macOS)
         if: matrix.os == 'macos'
         run: scripts/bundle-macos-framework.sh out/Remux.app
+
+      # libmpv beside the app, and the functions the player loads checked against it.
+      - name: Put libmpv into the app (Windows)
+        if: matrix.os == 'windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          app=$(find out -mindepth 1 -maxdepth 1 -type d | head -1)
+          scripts/fetch-windows-mpv.sh "$app"
+          missing=0
+          for symbol in $(grep -o 'b"mpv_[a-z_]*\\0"' src/player/mpv_windows.rs | sed 's/^b"//; s/\\0"$//' | sort -u); do
+            if grep -qa "$symbol" "$app/libmpv-2.dll"; then echo "ok $symbol"; else echo "::error::$symbol is not in libmpv-2.dll"; missing=1; fi
+          done
+          exit $missing
 
       # The Linux app installed the way each format does it: a .deb, an AppImage and a Flatpak,
       # besides the .tar.gz, each with libmpv (scripts/package-linux.sh).

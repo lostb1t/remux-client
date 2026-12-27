@@ -75,7 +75,8 @@ installs over the old app.
 
 - **iOS**: a video player (Remux's `RemuxMpv` framework as a native component) and music (AVPlayer);
   until then the iOS build plays nothing.
-- **Desktop**: Windows's video player (mpv, as on macOS and Linux); music on all three. Linux's
+- **Desktop**: music on all three. Windows's video player shows HDR mapped to SDR, also on an HDR
+  screen (mpv draws without a window, and does not know the screen). Linux's
   hardware decoding (VA-API through the GPU GTK draws with, NVDEC) decodes on a Steam Deck's GPU
   outside the app; in the app it is not yet seen in a log (the log file has warnings only).
 - **Steam Deck**: Game Mode is the TV app (`src/game_mode.rs`: full screen, the arrows move the

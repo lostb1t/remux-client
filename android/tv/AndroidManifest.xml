@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app needs none of these, and has to say so: without it Google Play takes the app to need a
+     touch screen (and, by its permissions, wifi), and offers it to no TV. nsh.json has no place for
+     features, but takes those of an Android library: build.sh makes this file one (out/tv.aar). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.github.remux.tv">
+    <uses-sdk android:minSdkVersion="26" />
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.hardware.faketouch" android:required="false" />
+    <uses-feature android:name="android.hardware.wifi" android:required="false" />
+</manifest>

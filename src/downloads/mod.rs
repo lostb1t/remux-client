@@ -127,9 +127,9 @@ pub fn set_dir(dir: String) {
     }
 }
 
-/// Whether this device downloads: a phone or tablet on Android (not a TV).
+/// Whether this device downloads: Android's, a phone, a tablet or a TV (a box, a projector).
 pub fn available() -> bool {
-    cfg!(target_os = "android") && !crate::ui::tokens::is_tv()
+    cfg!(target_os = "android")
 }
 
 /// The list, read from storage the first time.
@@ -376,7 +376,8 @@ pub async fn start(server: Arc<JellyfinServer>, media: Media, version: Option<Uu
     Ok(())
 }
 
-/// Downloads every episode of `season` that is not downloaded yet: how many it started.
+/// Downloads every episode of `season` that is not downloaded yet: how many it started. Errs when
+/// there were some and none could be started.
 pub async fn start_season(server: Arc<JellyfinServer>, season: Uuid) -> Result<usize> {
     let query = crate::server::MediaQuery::builder().parent(season).types(vec![MediaType::Episode]).limit(500).build();
     let episodes = server.media(&query).await?;
@@ -393,16 +394,23 @@ where
     Fut: std::future::Future<Output = Result<()>>,
 {
     let mut started = 0;
+    let mut failure = None;
     for episode in episodes {
         if untracked(|| of(episode.id)).is_none_or(|download| matches!(download.state, State::Failed(_))) {
             let id = episode.id;
             match starter(episode).await {
                 Ok(()) => started += 1,
-                Err(error) => log::warn!("download season: episode {id} failed: {error}"),
+                Err(error) => {
+                    log::warn!("download season: episode {id} failed: {error}");
+                    failure = Some(error);
+                }
             }
         }
     }
-    Ok(started)
+    match failure {
+        Some(error) if started == 0 => Err(error),
+        _ => Ok(started),
+    }
 }
 
 /// The DownloadManager took the file of `item` as `job` (-1: it refused).
@@ -619,7 +627,8 @@ mod tests {
                     Ok(())
                 }
             }));
-            text(if matches!(result, Ok(2)) { "season-ok" } else { "season-fail" })
+            let none = futures::executor::block_on(start_season_episodes(vec![ep(ep1, "Ep 1")], |_| async { Err(anyhow!("offline")) }));
+            text(if matches!(result, Ok(2)) && none.is_err() { "season-ok" } else { "season-fail" })
         }
 
         let mut cfg = EngineConfig::new(windowed_root::<Dummy>());

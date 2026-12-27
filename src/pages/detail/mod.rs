@@ -28,27 +28,48 @@ pub fn detail(id: Uuid) -> AnyElement {
     let focus = tv_focus::Scope::provide();
     let page = element_ref();
     focus.set_page(page);
-    // Loaded again when the title was watched, marked or favorited, or pulled to refresh: not on
-    // another title's change (a trailer that played), which would make the page again and leave the
-    // remote's focus on Play, not on what started it (a resource loads again on each change of
-    // what it reads, the same value or not).
-    let changes = computed(move || {
-        let last = crate::user_data::last();
-        (last.ids.contains(&id).then_some(last.seq), crate::refresh::pulls())
-    });
+    // Loaded again when the title was watched, or pulled to refresh: not on another title's change
+    // (a trailer that played), which would make the hero again and leave the remote's focus on
+    // Play, and not when it was favorited or put on the watchlist, which the hero shows by itself.
+    let changes = signal(0u32);
     let details = resource(
-        move || Some(changes.get()),
+        move || Some((changes.get(), crate::refresh::pulls())),
         move |_, _| async move { server().media_details(id).await.map_err(|error| error.to_string()) },
     );
+    let seen = crate::user_data::seq_now();
+    effect(move || {
+        let last = crate::user_data::last();
+        // A mark while the title loads: what comes in may be from before it.
+        if last.seq != seen && last.ids.contains(&id) && (last.mark.is_none() || untracked(|| details.loading())) {
+            changes.update(|changes| *changes += 1);
+        }
+    });
     let item = move || details.get().flatten().or_else(|| media::recent(id));
+    let there = computed(move || item().is_some());
+    // What is under the hero does not show what the viewer marked: it is made again when the title
+    // itself changed or the page was pulled, not when it was watched (the trailers went
+    // and came back while they loaded again, and a show went back from the chosen season).
+    let under = computed(move || {
+        let title = item().map(|item| Media { user_data: None, watchlist: false, ..item });
+        (title, details.get().flatten().is_some(), crate::refresh::pulls())
+    });
     crate::stack::page(
         view()
             .flex_1()
             .bg(theme().background)
             .child(
-                crate::refresh::refreshable(scroll()).flex_1().scrollbar(false).element_ref(&page).on_scroll(move |event: &ScrollEvent| focus.page_scrolled(event)).child(dynamic(move || match item() {
-                    Some(item) => untracked(move || content(item, details.get().flatten().is_some()).into_element()),
-                    None => match details.error() {
+                crate::refresh::refreshable(scroll()).flex_1().scrollbar(false).element_ref(&page).on_scroll(move |event: &ScrollEvent| focus.page_scrolled(event)).child(dynamic(move || match there.get() {
+                    true => view()
+                        .pb(crate::ui::tokens::bottom_room(140.0))
+                        .child(view().w_full().h(px(hero_height())).child(dynamic(move || {
+                            item().map(|item| untracked(move || hero_item(item, HeroKind::Page, true, nav::open_media).into_element()))
+                        })))
+                        .child(dynamic(move || {
+                            let (title, full, _) = under.get();
+                            title.map(|title| untracked(move || under_hero(title, full).into_element()))
+                        }))
+                        .into_element(),
+                    false => match details.error() {
                         Some(error) => ui::empty(format!("Could not load it: {error}")).pt(px(120.0)).into_element(),
                         None if details.loading() => view().h(px(400.0)).items_center().justify_center().child(ui::spinner()).into_element(),
                         None => ui::empty("Not found").pt(px(120.0)).into_element(),
@@ -82,13 +103,10 @@ fn back_button() -> impl IntoElement {
     )
 }
 
-/// The page of `item`: `full` once its own request is in (which brings the cast).
-fn content(item: Media, full: bool) -> impl IntoElement {
-    let open = nav::open_media;
+/// The page of `item` under its hero: `full` once its own request is in (which brings the cast).
+fn under_hero(item: Media, full: bool) -> impl IntoElement {
     let series = item.is_series();
     view()
-        .pb(crate::ui::tokens::bottom_room(140.0))
-        .child(view().w_full().h(px(hero_height())).child(hero_item(item.clone(), HeroKind::Page, true, open)))
         // A phone's hero has no room for the story: its start under it, with More.
         .child((!is_wide()).then(|| story_teaser(&item)).flatten())
         // What to watch first (a show's episodes, the trailers, the cast); what it is about at

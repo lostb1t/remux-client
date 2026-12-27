@@ -1,0 +1,104 @@
+name: Windows player
+
+# The Windows video player on a Windows machine (examples/windows_player.rs): it plays a magenta
+# film under a green box of the app's own, and the screen has to have both, also after the window
+# was made larger. When the player changes, or by hand:
+#   gh workflow run windows-player.yml
+on:
+  push:
+    paths:
+      - src/player/mpv_windows.rs
+      - examples/windows_player.rs
+      - scripts/fetch-windows-mpv.sh
+      - .github/workflows/windows-player.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  player:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-player
+
+      - name: Get libmpv
+        shell: bash
+        run: scripts/fetch-windows-mpv.sh target/debug/examples
+
+      - name: Build the test program
+        run: cargo build --example windows_player
+
+      - name: Play, and look at the screen
+        shell: pwsh
+        env:
+          RUST_LOG: info
+          REMUX_PLAYER_STATES: ${{ github.workspace }}\player\states.txt
+        run: |
+          New-Item -ItemType Directory -Force player | Out-Null
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          Add-Type -Namespace Remux -Name Win -MemberDefinition @'
+          [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr w, int x, int y, int cx, int cy, bool repaint);
+          [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr w);
+          '@
+
+          # The screen as a picture, and how much of it is magenta (the film) and green (the box).
+          function Look($name) {
+            $screen = [System.Windows.Forms.SystemInformation]::VirtualScreen
+            $picture = [System.Drawing.Bitmap]::new($screen.Width, $screen.Height)
+            $graphics = [System.Drawing.Graphics]::FromImage($picture)
+            $graphics.CopyFromScreen($screen.Location, [System.Drawing.Point]::Empty, $screen.Size)
+            $picture.Save("$PWD\player\$name.png")
+            $film = 0; $box = 0
+            for ($y = 0; $y -lt $picture.Height; $y += 4) {
+              for ($x = 0; $x -lt $picture.Width; $x += 4) {
+                $c = $picture.GetPixel($x, $y)
+                if ($c.R -gt 200 -and $c.G -lt 70 -and $c.B -gt 200) { $film++ }
+                if ($c.R -lt 70 -and $c.G -gt 200 -and $c.B -lt 70) { $box++ }
+              }
+            }
+            Write-Host "${name}: film $film, box $box"
+            return @{ Film = $film; Box = $box }
+          }
+
+          $app = Start-Process target\debug\examples\windows_player.exe -ArgumentList "$PWD\tests\fixtures\magenta.mp4" `
+            -PassThru -RedirectStandardError player\log.txt -RedirectStandardOutput player\out.txt
+          Start-Sleep 12
+          $app.Refresh()
+          $before = Look 'small'
+          [Remux.Win]::MoveWindow($app.MainWindowHandle, 0, 0, 1000, 740, $true) | Out-Null
+          [Remux.Win]::SetForegroundWindow($app.MainWindowHandle) | Out-Null
+          Start-Sleep 3
+          $after = Look 'large'
+          $ended = $app.HasExited
+          # Closed as the user does: mpv has to end with it, not hang.
+          $app.CloseMainWindow() | Out-Null
+          $closed = $app.WaitForExit(15000)
+          if (-not $closed) { $app.Kill() }
+          Get-Content player\log.txt, player\out.txt
+          Get-Content player\states.txt -Tail 5
+
+          $wrong = @()
+          if ($ended) { $wrong += 'the program ended by itself' }
+          if ($before.Film -lt 2000) { $wrong += 'no film' }
+          if ($before.Box -lt 200) { $wrong += 'the film covers the app' }
+          if ($after.Film -le $before.Film) { $wrong += 'the film did not grow with the window' }
+          if ($after.Box -lt 200) { $wrong += 'the film covers the app after the window grew' }
+          if (-not (Select-String -Path player\states.txt -Pattern '"ready":true' -Quiet)) { $wrong += 'the player was never ready' }
+          if (-not $closed) { $wrong += 'the program did not end when it was closed' }
+          if ($wrong) { $wrong | ForEach-Object { Write-Host "::error::$_" }; exit 1 }
+
+      - name: Keep what it showed
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-player
+          path: player/
+          retention-days: 7

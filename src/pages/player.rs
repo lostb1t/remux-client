@@ -13,6 +13,9 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use nsh_base::{SliderValue, button, slider, theme};
+use nsh_core::element::desktop::{WindowRef, current_window};
+#[cfg(target_os = "windows")]
+use nsh_core::desktop::WindowMode;
 use nsh_core::keyboard::KeyEvent;
 use nsh_core::prelude::*;
 use nsh_icon::labeled_icon;
@@ -119,13 +122,28 @@ fn has_keyboard() -> bool {
 }
 
 /// The window (a desktop) or the page (the web) into full screen, or out of it.
-fn toggle_fullscreen() {
+fn toggle_fullscreen(#[cfg_attr(not(target_os = "windows"), allow(unused_variables))] window: &WindowRef) {
     #[cfg(target_arch = "wasm32")]
     crate::player::web::WebVideo::toggle_fullscreen();
     #[cfg(target_os = "macos")]
     crate::player::mpv_mac::toggle_fullscreen();
     #[cfg(target_os = "linux")]
     crate::player::mpv_linux::toggle_fullscreen();
+    // NSH's own way: it keeps where the window was, as its F11 does.
+    #[cfg(target_os = "windows")]
+    {
+        thread_local! {
+            /// What the window goes back to: maximized, or a size of its own.
+            static BEFORE: std::cell::Cell<WindowMode> = const { std::cell::Cell::new(WindowMode::Normal) };
+        }
+        let mode = untracked(|| window.state()).map_or(WindowMode::Normal, |state| state.mode);
+        if mode == WindowMode::FullScreen {
+            window.set_mode(BEFORE.get());
+        } else {
+            BEFORE.set(mode);
+            window.set_mode(WindowMode::FullScreen);
+        }
+    }
 }
 
 /// "1:02:03" or "2:03".
@@ -254,6 +272,8 @@ fn playback(
     let casting = device.clone();
     let cast_engine = stored(device.as_ref().map(|device| Rc::new(crate::cast::CastEngine::connect(device))));
     let video_ref = element_ref();
+    // The window the player is in, for full screen (listeners find no window around them).
+    let own_window = stored(current_window());
     let paused = signal(false);
     let position = signal(0.0f64);
     let duration = signal(resolved.duration_ms / 1000.0);
@@ -300,7 +320,7 @@ fn playback(
     // own; for the others (ExoPlayer, the web's `<video>`, which can't) the app reads the WebVTT
     // itself and shows what is due at the film's moment less the delay.
     let delay = signal(0.0f64);
-    let mpv_draws = cfg!(all(not(target_arch = "wasm32"), any(target_os = "macos", target_os = "linux")));
+    let mpv_draws = cfg!(all(not(target_arch = "wasm32"), any(target_os = "macos", target_os = "linux", target_os = "windows")));
     let subtitle_urls: Rc<Vec<(i64, String)>> =
         Rc::new(resolved.subtitle_tracks.iter().filter(|track| !track.url.is_empty()).map(|track| (track.index, track.url.clone())).collect());
     let read_cues = signal(None::<(i64, Rc<Vec<crate::player::cues::Cue>>)>);
@@ -824,7 +844,7 @@ fn playback(
                 "PageUp" if live => zap(1),
                 "PageDown" if live => zap(-1),
                 "f" | "F" => {
-                    toggle_fullscreen();
+                    own_window.with(|window| toggle_fullscreen(window));
                     // The window changes its size, and the player its focus: the keys come back
                     // to it.
                     set_timeout(Duration::from_millis(500), move || root.focus());
@@ -1012,9 +1032,9 @@ fn playback(
             #[cfg(target_arch = "wasm32")]
             None => view().test_id(crate::player::web::HOST).absolute().inset_0().into_element(),
             #[cfg(not(target_arch = "wasm32"))]
-            // ExoPlayer on Android, mpv on a Mac and on Linux (`player/exo.rs`, `player/mpv_mac.rs`,
-            // `player/mpv_linux.rs`).
-            None => native(if cfg!(any(target_os = "macos", target_os = "linux")) { "remux.mpv" } else { "remux.exo" })
+            // ExoPlayer on Android, mpv on a desktop (`player/exo.rs`, `player/mpv_mac.rs`,
+            // `player/mpv_linux.rs`, `player/mpv_windows.rs`).
+            None => native(if cfg!(any(target_os = "macos", target_os = "linux", target_os = "windows")) { "remux.mpv" } else { "remux.exo" })
                 .element_ref(&video_ref)
                 .absolute()
                 .inset_0()
@@ -1091,7 +1111,7 @@ fn playback(
                             .child(round_button(Phosphor::DotsThree, "Speed and version", move || options_open.set(true)).element_ref(&options_button))
                             .child(has_keyboard().then(|| {
                                 round_button(Phosphor::CornersOut, "Full screen", move || {
-                                    toggle_fullscreen();
+                                    own_window.with(|window| toggle_fullscreen(window));
                                     set_timeout(Duration::from_millis(500), move || root.focus());
                                 })
                             })),
