@@ -25,7 +25,8 @@ pub struct Reporter {
     play_session_id: Option<String>,
     method: PlayMethod,
     stopped: Cell<bool>,
-    seq: Cell<u64>,
+    sent: Cell<u64>,
+    answered: Cell<u64>,
     /// The season and the show the item is in: what shows them is told when it stops.
     parents: Vec<Uuid>,
 }
@@ -51,7 +52,8 @@ impl Reporter {
             play_session_id,
             method,
             stopped: Cell::new(false),
-            seq: Cell::new(0),
+            sent: Cell::new(0),
+            answered: Cell::new(0),
             parents: Vec::new(),
         }
     }
@@ -89,8 +91,8 @@ impl Reporter {
         if self.stopped.get() {
             return;
         }
-        let seq = self.seq.get() + 1;
-        self.seq.set(seq);
+        let seq = self.sent.get() + 1;
+        self.sent.set(seq);
         if matches!(stage, Stage::Stopped) {
             self.stopped.set(true);
             ACTIVE_PLAYBACKS.with(|active| active.set(active.get().saturating_sub(1)));
@@ -102,8 +104,11 @@ impl Reporter {
             Stage::Progress => api.execute(ReportPlaybackProgress(info)).await,
             Stage::Stopped => api.execute(ReportPlaybackStopped(info)).await,
         };
-        if !matches!(stage, Stage::Stopped) && (self.stopped.get() || self.seq.get() != seq) {
+        if !matches!(stage, Stage::Stopped) && (self.stopped.get() || self.answered.get() > seq) {
             return;
+        }
+        if seq > self.answered.get() {
+            self.answered.set(seq);
         }
         match result {
             // Offline: a download keeps where it was, to tell the server later (`downloads::sync`).
@@ -543,5 +548,293 @@ mod tests {
         held_progress.lock().unwrap().take().expect("held Progress reply").send(stub_status(204));
         app.wait_for("s=true,p=true,u=Some(12500.0)")
             .expect("stale Progress Ok must not clear failed Stopped position");
+    }
+
+    #[test]
+    fn failed_progress_saves_while_newer_progress_is_in_flight() {
+        use std::collections::VecDeque;
+        use std::rc::Rc;
+        use std::sync::Mutex;
+
+        use nsh_core::platform::{Idiom, Os};
+        use nsh_core::prelude::*;
+        use nsh_engine::EngineConfig;
+        use nsh_testing::{Headless, StubNetwork, StubReply, StubResponse, StubRoute, windowed_root};
+
+        fn stub_unreachable(msg: &str) -> StubResponse {
+            let mut resp = StubResponse::default();
+            resp.error = Some(msg.into());
+            resp
+        }
+
+        let held: Arc<Mutex<VecDeque<StubReply>>> = Arc::new(Mutex::new(VecDeque::new()));
+        let held_for_handler = held.clone();
+        let (seen_tx, seen_rx) = std::sync::mpsc::channel::<()>();
+        let seen_tx = Mutex::new(seen_tx);
+
+        let network = Arc::new(StubNetwork::new([(
+            "POST http://remux.test/*".to_owned(),
+            StubRoute::Handler(Arc::new(move |_req, reply| {
+                held_for_handler.lock().unwrap().push_back(reply);
+                let _ = seen_tx.lock().unwrap().send(());
+            })),
+        )]));
+
+        #[component]
+        fn Dummy() -> impl IntoElement {
+            let user_id = Uuid::new_v4();
+            let dl_id = Uuid::new_v4();
+            crate::downloads::set_for_test(vec![test_download(dl_id, user_id, None)]);
+
+            let server = test_server(user_id);
+            let reporter = Rc::new(Reporter::new(
+                server,
+                dl_id,
+                Uuid::new_v4(),
+                Some("sess-timeout".into()),
+                PlayMethod::DirectPlay,
+            ));
+
+            let p1_done = signal(false);
+            let p2_done = signal(false);
+            {
+                let reporter = reporter.clone();
+                spawn(async move {
+                    reporter.report(Stage::Progress, 10_000.0, false, None, None).await;
+                    p1_done.set(true);
+                });
+            }
+            {
+                let reporter = reporter.clone();
+                spawn(async move {
+                    reporter.report(Stage::Progress, 20_000.0, false, None, None).await;
+                    p2_done.set(true);
+                });
+            }
+
+            text(move || {
+                let unsent = crate::downloads::of(dl_id).and_then(|d| d.unsent);
+                SharedString::from(format!("p1={},p2={},u={unsent:?}", p1_done.get(), p2_done.get()))
+            })
+        }
+
+        let mut cfg = EngineConfig::new(windowed_root::<Dummy>());
+        cfg.environment.os = Os::Web;
+        cfg.environment.idiom = Idiom::Desktop;
+        cfg.network = Some(network);
+
+        let mut app = Headless::start(cfg).unwrap();
+        seen_rx.recv_timeout(std::time::Duration::from_secs(5)).expect("first progress in flight");
+        seen_rx.recv_timeout(std::time::Duration::from_secs(5)).expect("second progress in flight");
+
+        // First progress times out while second is still in flight: must still save 10_000.0.
+        held.lock().unwrap().pop_front().expect("first reply").send(stub_unreachable("timeout"));
+        app.wait_for("p1=true,p2=false,u=Some(10000.0)")
+            .expect("failed progress must be saved while a newer report is still unanswered");
+
+        // Second progress then times out: advances saved position to 20_000.0.
+        held.lock().unwrap().pop_front().expect("second reply").send(stub_unreachable("timeout"));
+        app.wait_for("p1=true,p2=true,u=Some(20000.0)")
+            .expect("second failed progress should advance saved position");
+    }
+
+    #[test]
+    fn older_progress_ignored_after_newer_progress_answered() {
+        use std::collections::VecDeque;
+        use std::rc::Rc;
+        use std::sync::Mutex;
+
+        use nsh_core::platform::{Idiom, Os};
+        use nsh_core::prelude::*;
+        use nsh_engine::EngineConfig;
+        use nsh_testing::{Headless, StubNetwork, StubReply, StubResponse, StubRoute, windowed_root};
+
+        fn stub_unreachable(msg: &str) -> StubResponse {
+            let mut resp = StubResponse::default();
+            resp.error = Some(msg.into());
+            resp
+        }
+
+        let held: Arc<Mutex<VecDeque<StubReply>>> = Arc::new(Mutex::new(VecDeque::new()));
+        let held_for_handler = held.clone();
+        let (seen_tx, seen_rx) = std::sync::mpsc::channel::<()>();
+        let seen_tx = Mutex::new(seen_tx);
+
+        let network = Arc::new(StubNetwork::new([(
+            "POST http://remux.test/*".to_owned(),
+            StubRoute::Handler(Arc::new(move |_req, reply| {
+                held_for_handler.lock().unwrap().push_back(reply);
+                let _ = seen_tx.lock().unwrap().send(());
+            })),
+        )]));
+
+        #[component]
+        fn Dummy() -> impl IntoElement {
+            let user_id = Uuid::new_v4();
+            let dl_id = Uuid::new_v4();
+            crate::downloads::set_for_test(vec![test_download(dl_id, user_id, None)]);
+
+            let server = test_server(user_id);
+            let reporter = Rc::new(Reporter::new(
+                server,
+                dl_id,
+                Uuid::new_v4(),
+                Some("sess-ooo".into()),
+                PlayMethod::DirectPlay,
+            ));
+
+            let p1_done = signal(false);
+            let p2_done = signal(false);
+            let p3_done = signal(false);
+            {
+                let reporter = reporter.clone();
+                spawn(async move {
+                    reporter.report(Stage::Progress, 10_000.0, false, None, None).await;
+                    p1_done.set(true);
+                });
+            }
+            {
+                let reporter = reporter.clone();
+                spawn(async move {
+                    reporter.report(Stage::Progress, 20_000.0, false, None, None).await;
+                    p2_done.set(true);
+                });
+            }
+            {
+                let reporter = reporter.clone();
+                spawn(async move {
+                    reporter.report(Stage::Progress, 30_000.0, false, None, None).await;
+                    p3_done.set(true);
+                });
+            }
+
+            text(move || {
+                let unsent = crate::downloads::of(dl_id).and_then(|d| d.unsent);
+                SharedString::from(format!(
+                    "p1={},p2={},p3={},u={unsent:?}",
+                    p1_done.get(),
+                    p2_done.get(),
+                    p3_done.get()
+                ))
+            })
+        }
+
+        let mut cfg = EngineConfig::new(windowed_root::<Dummy>());
+        cfg.environment.os = Os::Web;
+        cfg.environment.idiom = Idiom::Desktop;
+        cfg.network = Some(network);
+
+        let mut app = Headless::start(cfg).unwrap();
+        for _ in 0..3 {
+            seen_rx.recv_timeout(std::time::Duration::from_secs(5)).expect("progress in flight");
+        }
+        let r1 = held.lock().unwrap().pop_front().expect("r1");
+        let r2 = held.lock().unwrap().pop_front().expect("r2");
+        let r3 = held.lock().unwrap().pop_front().expect("r3");
+
+        // Newer p3 fails first -> saves 30_000.0.
+        r3.send(stub_unreachable("offline"));
+        app.wait_for("p1=false,p2=false,p3=true,u=Some(30000.0)")
+            .expect("p3 failure should save 30_000.0");
+
+        // Older p2 fails later -> must NOT roll back 30_000.0 to 20_000.0.
+        r2.send(stub_unreachable("timeout"));
+        app.wait_for("p1=false,p2=true,p3=true,u=Some(30000.0)")
+            .expect("older failed progress must not overwrite newer answered progress");
+
+        // Older p1 succeeds later -> must NOT clear 30_000.0.
+        r1.send(stub_status(204));
+        app.wait_for("p1=true,p2=true,p3=true,u=Some(30000.0)")
+            .expect("older Ok progress must not clear newer answered progress");
+    }
+
+    #[test]
+    fn older_failed_progress_ignored_after_newer_ok_answered() {
+        use std::collections::VecDeque;
+        use std::rc::Rc;
+        use std::sync::Mutex;
+
+        use nsh_core::platform::{Idiom, Os};
+        use nsh_core::prelude::*;
+        use nsh_engine::EngineConfig;
+        use nsh_testing::{Headless, StubNetwork, StubReply, StubResponse, StubRoute, windowed_root};
+
+        fn stub_unreachable(msg: &str) -> StubResponse {
+            let mut resp = StubResponse::default();
+            resp.error = Some(msg.into());
+            resp
+        }
+
+        let held: Arc<Mutex<VecDeque<StubReply>>> = Arc::new(Mutex::new(VecDeque::new()));
+        let held_for_handler = held.clone();
+        let (seen_tx, seen_rx) = std::sync::mpsc::channel::<()>();
+        let seen_tx = Mutex::new(seen_tx);
+
+        let network = Arc::new(StubNetwork::new([(
+            "POST http://remux.test/*".to_owned(),
+            StubRoute::Handler(Arc::new(move |_req, reply| {
+                held_for_handler.lock().unwrap().push_back(reply);
+                let _ = seen_tx.lock().unwrap().send(());
+            })),
+        )]));
+
+        #[component]
+        fn Dummy() -> impl IntoElement {
+            let user_id = Uuid::new_v4();
+            let dl_id = Uuid::new_v4();
+            crate::downloads::set_for_test(vec![test_download(dl_id, user_id, Some(5_000.0))]);
+
+            let server = test_server(user_id);
+            let reporter = Rc::new(Reporter::new(
+                server,
+                dl_id,
+                Uuid::new_v4(),
+                Some("sess-ok-first".into()),
+                PlayMethod::DirectPlay,
+            ));
+
+            let p1_done = signal(false);
+            let p2_done = signal(false);
+            {
+                let reporter = reporter.clone();
+                spawn(async move {
+                    reporter.report(Stage::Progress, 10_000.0, false, None, None).await;
+                    p1_done.set(true);
+                });
+            }
+            {
+                let reporter = reporter.clone();
+                spawn(async move {
+                    reporter.report(Stage::Progress, 20_000.0, false, None, None).await;
+                    p2_done.set(true);
+                });
+            }
+
+            text(move || {
+                let unsent = crate::downloads::of(dl_id).and_then(|d| d.unsent);
+                SharedString::from(format!("p1={},p2={},u={unsent:?}", p1_done.get(), p2_done.get()))
+            })
+        }
+
+        let mut cfg = EngineConfig::new(windowed_root::<Dummy>());
+        cfg.environment.os = Os::Web;
+        cfg.environment.idiom = Idiom::Desktop;
+        cfg.network = Some(network);
+
+        let mut app = Headless::start(cfg).unwrap();
+        seen_rx.recv_timeout(std::time::Duration::from_secs(5)).expect("p1 in flight");
+        seen_rx.recv_timeout(std::time::Duration::from_secs(5)).expect("p2 in flight");
+        let r1 = held.lock().unwrap().pop_front().expect("r1");
+        let r2 = held.lock().unwrap().pop_front().expect("r2");
+
+        // Newer p2 succeeds first -> clears unsent to None.
+        r2.send(stub_status(204));
+        app.wait_for("p1=false,p2=true,u=None")
+            .expect("newer Ok progress should clear unsent");
+
+        // Older p1 fails later -> must NOT re-record stale 10_000.0.
+        r1.send(stub_unreachable("timeout"));
+        app.wait_for("p1=true,p2=true,u=None")
+            .expect("older failed progress must not re-record after newer Ok was answered");
     }
 }
