@@ -40,8 +40,9 @@ jobs:
 
   e2e:
     needs: build
-    # Without the build (called, or by hand) too.
-    if: ${{ !cancelled() && needs.build.result != 'failure' }}
+    # Without the build (called, or by hand) too. Not for a pull request from a fork: GitHub gives
+    # it no secrets, so the app could not sign in.
+    if: ${{ !cancelled() && needs.build.result != 'failure' && github.event.pull_request.head.repo.fork != true }}
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -151,17 +152,8 @@ jobs:
         run: |
           e2e/run.sh || { echo "-- the flows are run once more"; e2e/run.sh; }
 
-      # The screenshots and what the screen looked like at each step, for a flow that failed.
-      - name: Keep the output of Maestro
-        if: ${{ always() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: e2e-maestro-${{ matrix.kind }}-${{ strategy.job-index }}
-          path: |
-            ~/.maestro/tests
-            ${{ runner.temp }}/emulator.log
-          if-no-files-found: ignore
-          retention-days: 7
+      # Maestro's own output (~/.maestro/tests) is not kept as an artifact: it has the server, the
+      # user and the password in it, and anyone can download the artifacts of a public repository.
 
       # A job that fails stops the rest of the run: its result is known, and the others would only
       # take runners (and the nightly's release waits on all of them).
@@ -217,17 +209,6 @@ jobs:
 
       - name: Run the web tests
         run: nsh test tests/web.test.tsx --target web --junit web-results.xml
-
-      - name: Keep the results
-        if: ${{ always() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: e2e-web
-          path: |
-            web-results.xml
-            test-results/
-          if-no-files-found: ignore
-          retention-days: 7
 
       # A job that fails stops the rest of the run: its result is known, and the others would only
       # take runners (and the nightly's release waits on all of them).
