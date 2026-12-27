@@ -80,7 +80,11 @@ impl Request {
 fn start(request: Request) {
     // Music and video do not play together.
     crate::music::pause();
-    crate::tv_focus::played();
+    // Not when it is open already (the next episode, the same again as a stream the server makes):
+    // what was pressed to open it still gets the focus back.
+    if global::<Playing>().with_untracked(|playing| playing.0.is_none()) {
+        crate::tv_focus::played();
+    }
     global::<Playing>().set(Playing(Some(request)));
 }
 
