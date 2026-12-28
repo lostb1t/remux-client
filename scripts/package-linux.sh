@@ -25,6 +25,9 @@ name=remux
 arch_deb=amd64
 arch=x86_64
 appimagetool_version=1.9.1
+# The Flatpak has every device (`--device=all`), not the GPU alone (`dri`): a controller is read from
+# /dev/input (src/linux/gamepad.rs), which `dri` leaves out. Flatpak's own `--device=input` is only
+# there from 1.15.6 on, and Ubuntu 24.04 and Debian 12 (and the CI) have 1.14.
 # The GNOME runtime of the Flatpak (GTK 4), as NSH's manifest has it.
 gnome=49
 
@@ -108,7 +111,7 @@ finish-args:
   - --share=ipc
   - --socket=wayland
   - --socket=x11
-  - --device=dri
+  - --device=all
   - --share=network
   - --socket=pulseaudio
 modules:

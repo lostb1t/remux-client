@@ -9,6 +9,8 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use futures::StreamExt;
+use futures::channel::mpsc;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
@@ -146,20 +148,27 @@ impl WebVideo {
         self.set_subtitle(shown);
     }
 
-    /// Calls `changed` with the shown subtitle's text whenever it changes.
+    /// Calls `changed` with the shown subtitle's text whenever it changes, until this is closed or
+    /// the current owner ends. The browser fires `cuechange` outside the app's runtime, where a
+    /// signal can't be written, so a task of the app passes the text on.
     pub fn on_cues(self: &Rc<Self>, changed: impl Fn(String) + 'static) {
-        let changed = Rc::new(changed);
+        let (send, mut texts) = mpsc::unbounded();
         for (_, element) in self.tracks.borrow().iter() {
             let Some(track) = element.track() else { continue };
-            let (this, changed) = (Rc::downgrade(self), changed.clone());
+            let (this, send) = (Rc::downgrade(self), send.clone());
             let listener = Closure::<dyn FnMut()>::new(move || {
                 if let Some(this) = this.upgrade() {
-                    changed(this.cues());
+                    let _ = send.unbounded_send(this.cues());
                 }
             });
             let _ = track.add_event_listener_with_callback("cuechange", listener.as_ref().unchecked_ref());
             self.cue_listeners.borrow_mut().push(listener);
         }
+        nsh_core::prelude::spawn(async move {
+            while let Some(text) = texts.next().await {
+                changed(text);
+            }
+        });
     }
 
     /// The text of the shown subtitle now, without its markup (`<i>`, `<c.yellow>`).

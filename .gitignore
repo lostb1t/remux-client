@@ -17,3 +17,6 @@ target/
 
 # The libmpv of the Linux player, built by scripts/build-linux-mpv.sh.
 /linux/build/
+
+# The libmpv of the Windows player, fetched by scripts/fetch-windows-mpv.sh.
+/windows/build/

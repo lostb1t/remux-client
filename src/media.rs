@@ -82,7 +82,8 @@ impl TryFrom<sdks::MediaType> for MediaType {
 
     fn try_from(kind: sdks::MediaType) -> Result<Self, Self::Error> {
         match kind {
-            sdks::MediaType::Movie => Ok(MediaType::Movie),
+            // A video of no other kind (a recording of live TV, a home video) plays as a film does.
+            sdks::MediaType::Movie | sdks::MediaType::Video => Ok(MediaType::Movie),
             sdks::MediaType::Series => Ok(MediaType::Series),
             sdks::MediaType::Season => Ok(MediaType::Season),
             sdks::MediaType::Episode => Ok(MediaType::Episode),

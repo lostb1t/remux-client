@@ -154,6 +154,7 @@ fn card(me: ElementRef, media: impl Fn() -> Option<Media> + Copy + 'static, vari
         .on_long_press(move |_: &PressEvent| {
             if let Some(media) = media() {
                 crate::components::open_item_menu(media);
+                crate::tv_focus::menu_from(Some(me));
             }
         })
         .transition_transform()

@@ -1,0 +1,53 @@
+# Home on a TV: the title of a library's row is for a finger or a mouse only. The remote goes past it,
+# from row to row by the posters, down and up; a press opens the library.
+appId: com.github.remux
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible:
+      text: Play|Resume
+      focused: true
+    timeout: 30000
+- extendedWaitUntil:
+    visible:
+      id: row-title
+    timeout: 30000
+- repeat:
+    times: 3
+    commands:
+      - pressKey: Remote Dpad Down
+      - runFlow:
+          file: ../../lib/wait.yaml
+          env:
+            MS: 800
+      - assertNotVisible:
+          id: row-title
+          focused: true
+- assertVisible:
+    focused: true
+- repeat:
+    times: 2
+    commands:
+      - pressKey: Remote Dpad Up
+      - runFlow:
+          file: ../../lib/wait.yaml
+          env:
+            MS: 800
+      - assertNotVisible:
+          id: row-title
+          focused: true
+- assertVisible:
+    focused: true
+- tapOn:
+    id: row-title
+    index: 0
+- extendedWaitUntil:
+    notVisible:
+      id: row-title
+    timeout: 15000
+- pressKey: Back
+- extendedWaitUntil:
+    visible:
+      id: row-title
+    timeout: 10000

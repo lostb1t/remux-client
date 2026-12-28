@@ -74,6 +74,13 @@ fn components(components: &nsh_platform_linux::Components) {
     linux::start();
 }
 
+/// The app's own native components on Windows: the video player (mpv).
+#[cfg(target_os = "windows")]
+#[native_components(windows)]
+fn components(components: &nsh_platform_windows::Components) {
+    player::mpv_windows::register(components);
+}
+
 /// The app's root: signs in, then shows the shell.
 #[component]
 pub fn App() -> impl IntoElement {
@@ -86,10 +93,11 @@ pub fn App() -> impl IntoElement {
     }
     // The account used last, if its token is still good; else the login screen.
     let restoring = resource(|| Some(()), |(), _| async { hooks::sign_in().await.map_err(|error| error.to_string()) });
-    // The server can't be reached: what is downloaded plays without it.
+    // The server can't be reached: what is downloaded plays without it. Not on a TV, which is
+    // nearly always on the network: there the server is wanted back, not the downloads.
     effect(move || {
         if let Some(error) = restoring.error() {
-            if downloads::available() && untracked(downloads::any) && untracked(hooks::go_offline) {
+            if downloads::available() && !ui::tokens::is_tv() && untracked(downloads::any) && untracked(hooks::go_offline) {
                 log::info!("offline ({error}): the downloads show");
             }
         }

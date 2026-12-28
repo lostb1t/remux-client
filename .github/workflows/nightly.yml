@@ -29,7 +29,7 @@ on:
         type: boolean
         default: false
       desktop:
-        description: Build the macOS, Windows and Linux apps (Windows has no player yet), and put them on the release
+        description: Build the macOS, Windows and Linux apps, and put them on the release
         type: boolean
         default: true
       release_tag:
