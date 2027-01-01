@@ -130,7 +130,8 @@ jobs:
 
       - name: Build the app
         shell: bash
-        run: nsh package --target ${{ matrix.os }} -o out
+        # The Mac app signed ad hoc, which NSH only does when told to: an unsigned one doesn't open.
+        run: nsh package --target ${{ matrix.os }} -o out ${{ matrix.os == 'macos' && '--sign -' || '' }}
 
       # The Linux app needs no WebKitGTK (not every system has it: SteamOS): NSH leaves it out
       # unless a `.rs` file of the app spells `WebView` or `web_view` (NSH #2377), a comment too.

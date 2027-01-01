@@ -5,7 +5,7 @@
 #
 #   scripts/bundle-macos-framework.sh path/to/Remux.app [signing identity]
 #
-# Without an identity the app is signed ad hoc, as `nsh package` signs it without one.
+# Without an identity the app is signed ad hoc, as `nsh package --sign -` signs it.
 set -euo pipefail
 
 app="$1"
