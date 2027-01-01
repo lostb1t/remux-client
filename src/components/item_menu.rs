@@ -155,7 +155,7 @@ fn choices(media: Media, open: Signal<bool>, picking: Signal<bool>, first: Eleme
         ))
 }
 
-/// Downloading `media`, where the server lets the user: on a phone to watch it without a
+/// Downloading `media`, where the server lets the user: on a device to watch it without a
 /// connection (and its season, for an episode), or taking the download away again; on the web the
 /// file itself, saved by the browser.
 fn download_rows(media: Media, open: Signal<bool>) -> impl IntoElement {

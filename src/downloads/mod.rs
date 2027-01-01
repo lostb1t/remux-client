@@ -4,15 +4,18 @@
 //!
 //! On Android the file comes through Android's DownloadManager (`Downloads.java`, the native
 //! component `remux.downloads`), which goes on while the app is closed and waits for Wi-Fi; the
-//! rest the app fetches itself. What is downloaded is kept in NSH's storage (`remux_downloads`).
+//! rest the app fetches itself. A desktop (Mac, Windows, Linux) has no such service: there the app
+//! fetches the file too (`desktop`), for as long as it is open, and takes up what was not whole
+//! when it starts again ([`resume`]). What is downloaded is kept in NSH's storage (`remux_downloads`).
 //! A download plays from the device also while online. Where it was left, when the server could
 //! not be told (offline), is kept and told once it can be ([`sync`]).
 //!
-//! Not on a TV (little storage, always on the network) and not on the web, which has the server's
-//! own Download instead (the item menu).
+//! Not on the web, which has the server's own Download instead (the item menu), nor on iOS (yet).
 
 #[cfg(target_os = "android")]
 pub mod android;
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
+mod desktop;
 
 use std::cell::Cell;
 use std::collections::HashSet;
@@ -68,6 +71,10 @@ pub struct Download {
     pub added_ms: f64,
     /// Where it was left (ms) while the server could not be told.
     pub unsent: Option<f64>,
+    /// How many of its subtitles the server did not give: said in the list, as they are missed
+    /// only once there is no connection to get them with.
+    #[serde(default)]
+    pub missing_subtitles: u32,
 }
 
 static IN_FLIGHT: LazyLock<Mutex<HashSet<Uuid>>> = LazyLock::new(Default::default);
@@ -95,6 +102,15 @@ impl Download {
             State::Running => format!("{} so far", size(self.bytes)),
             State::Done => size(self.total.max(self.bytes)),
             State::Failed(why) => format!("Failed: {why}"),
+        }
+    }
+
+    /// What the list says under its name: how far it is, and the subtitles it lacks.
+    pub fn detail(&self) -> String {
+        match self.missing_subtitles {
+            0 => self.status(),
+            1 => format!("{} · 1 subtitle missing", self.status()),
+            n => format!("{} · {n} subtitles missing", self.status()),
         }
     }
 
@@ -127,30 +143,75 @@ impl Drop for SyncGuard {
     }
 }
 
-/// The folder downloads go to, which Android names (`Downloads.dir`); unset elsewhere.
+/// The folder downloads go to: the one Android names (`Downloads.dir`), a folder in the app's own
+/// data on a desktop; unset elsewhere.
 static DIR: OnceLock<String> = OnceLock::new();
 
-/// Set by the Android component as it starts.
-#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+/// Set as the host starts.
+#[cfg_attr(any(target_os = "ios", target_arch = "wasm32"), allow(dead_code))]
 pub fn set_dir(dir: String) {
     if !dir.is_empty() {
         let _ = DIR.set(dir);
     }
 }
 
-/// Whether this device downloads: Android's, a phone, a tablet or a TV (a box, a projector).
+/// Whether this device downloads: Android's (a phone, a tablet, a TV) and a desktop.
 pub fn available() -> bool {
-    cfg!(target_os = "android")
+    cfg!(any(target_os = "android", target_os = "macos", target_os = "linux", target_os = "windows"))
 }
 
 /// The list, read from storage the first time.
 fn list() -> Signal<List> {
     let list = global::<List>();
     if !LOADED.with(|loaded| loaded.replace(true)) {
-        let kept: Vec<Download> = store::get(KEY).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+        #[cfg_attr(not(any(target_os = "macos", target_os = "linux", target_os = "windows")), allow(unused_mut))]
+        let mut kept: Vec<Download> = store::get(KEY).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+        #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
+        kept.iter_mut().for_each(left_by_last_run);
         list.set(List(kept));
     }
     list
+}
+
+/// A desktop's download as the app starts again: its job ended with the app, and one that was not
+/// whole waits for [`resume`].
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
+fn left_by_last_run(download: &mut Download) {
+    download.job = -1;
+    if !matches!(download.state, State::Done | State::Failed(_)) {
+        download.state = State::Waiting("Waiting for the server".into());
+        download.bytes = desktop::came(std::path::Path::new(&download.file()));
+    }
+}
+
+/// Takes up the downloads of `server`'s user that were not whole when the app was closed. Those
+/// of another account wait until that one is used: its address and token are needed.
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
+pub fn resume(server: &JellyfinServer) {
+    let open: Vec<Download> =
+        list().with_untracked(|list| list.0.iter().filter(|download| download.job < 0 && matches!(download.state, State::Waiting(_))).cloned().collect());
+    for download in open {
+        if download.user_id == server.user_id() {
+            // Someone may have cleaned it up: then the film comes from its start.
+            let _ = std::fs::create_dir_all(&download.folder);
+            let url = server.direct_stream_url(download.id, download.stream.source_id).to_string();
+            command("enqueue", serde_json::json!({ "item": download.id.to_string(), "url": url, "path": download.file() }));
+        } else {
+            change(|downloads| {
+                if let Some(other) = downloads.iter_mut().find(|other| other.id == download.id) {
+                    other.state = State::Waiting("Waiting for the account it was downloaded with".into());
+                }
+            });
+        }
+    }
+}
+
+/// The address of a file of a download.
+fn file_url(path: &str) -> String {
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
+    return desktop::file_url(path);
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
+    return format!("file://{path}");
 }
 
 fn save(downloads: &[Download]) {
@@ -198,6 +259,7 @@ pub fn playable(id: Uuid) -> Option<(Media, ResolvedStream)> {
 }
 
 /// The element the Android commands go to (the shell's `remux.downloads`).
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
 #[derive(Clone, Copy, Default)]
 struct Host(Option<ElementRef>);
 
@@ -206,6 +268,23 @@ pub fn attach(host: ElementRef) {
     global::<Host>().set(Host(Some(host)));
 }
 
+/// Asks who fetches the files: `enqueue`, `remove`. Android's answers later (`enqueued`).
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
+fn command(name: &str, args: serde_json::Value) {
+    let text = |key: &str| args.get(key).and_then(serde_json::Value::as_str).unwrap_or_default();
+    match name {
+        "enqueue" => {
+            let job = desktop::enqueue(text("url"), std::path::Path::new(text("path")));
+            if let Ok(item) = text("item").parse() {
+                on_enqueued(item, job);
+            }
+        }
+        "remove" => desktop::remove(args.get("job").and_then(serde_json::Value::as_i64).unwrap_or(-1)),
+        _ => {}
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 fn command(name: &str, args: serde_json::Value) {
     match global::<Host>().get_untracked() {
         Host(Some(host)) => host.command(name, args),
@@ -240,7 +319,21 @@ pub fn host() -> AnyElement {
             })
             .into_element()
     }
-    #[cfg(not(target_os = "android"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
+    {
+        if let Some(dir) = data_dir() {
+            set_dir(dir.join("downloads").to_string_lossy().into_owned());
+        }
+        let seen = Cell::new(0);
+        set_interval(std::time::Duration::from_secs(1), move || {
+            let version = desktop::version();
+            if seen.replace(version) != version {
+                on_state(&desktop::snapshot());
+            }
+        });
+        view().into_element()
+    }
+    #[cfg(not(any(target_os = "android", target_os = "macos", target_os = "linux", target_os = "windows")))]
     {
         view().into_element()
     }
@@ -267,6 +360,24 @@ impl Drop for InFlightGuard {
 fn try_begin_download(id: Uuid) -> Option<InFlightGuard> {
     let mut in_flight = IN_FLIGHT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if in_flight.insert(id) { Some(InFlightGuard(id)) } else { None }
+}
+
+/// How long to wait before a subtitle is asked for again: the server may have to get it out of the
+/// film first.
+const SUBTITLE_WAITS: [std::time::Duration; 3] = [std::time::Duration::from_secs(1), std::time::Duration::from_secs(2), std::time::Duration::from_secs(4)];
+
+/// Does `attempt` until it works, once more after each of `waits`; the last error when none did.
+async fn tried<T, F: Future<Output = Result<T, String>>>(waits: &[std::time::Duration], mut attempt: impl FnMut() -> F) -> Result<T, String> {
+    for wait in waits {
+        match attempt().await {
+            Ok(done) => return Ok(done),
+            Err(error) => log::info!("download: {error}; again in {wait:?}"),
+        }
+        if !wait.is_zero() {
+            timer(*wait).await;
+        }
+    }
+    attempt().await
 }
 
 /// Downloads `version` of `media` (a film or an episode; else the server's first version): its
@@ -303,26 +414,30 @@ pub async fn start(server: Arc<JellyfinServer>, media: Media, version: Option<Uu
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder)?;
 
-    // The subtitles the server makes, as files; one that does not come is left out. A picture
+    // The subtitles the server makes, as files; one that does not come is left out, and counted. A picture
     // one the server would draw into the video can't be had of the file.
     let mut subtitle_tracks = Vec::new();
+    let mut missing_subtitles = 0;
     for mut track in resolved.subtitle_tracks.clone() {
         if track.burned {
             continue;
         }
         if !track.url.is_empty() {
             let path = format!("{folder}/subtitle-{}.vtt", track.index);
-            match fetch(track.url.as_str()).await {
-                Ok(response) if response.ok() && std::fs::write(&path, &response.body).is_ok() => track.url = format!("file://{path}"),
-                Ok(response) => {
-                    log::warn!("download {}: subtitle {}: HTTP {}", media.id, track.index, response.status());
-                    continue;
+            let saved = tried(&SUBTITLE_WAITS, || async {
+                let response = fetch(track.url.as_str()).await.map_err(|error| error.to_string())?;
+                if !response.ok() {
+                    return Err(format!("HTTP {}", response.status()));
                 }
-                Err(error) => {
-                    log::warn!("download {}: subtitle {}: {error}", media.id, track.index);
-                    continue;
-                }
+                std::fs::write(&path, &response.body).map_err(|error| error.to_string())
+            })
+            .await;
+            if let Err(error) = saved {
+                log::warn!("download {}: subtitle {}: {error}", media.id, track.index);
+                missing_subtitles += 1;
+                continue;
             }
+            track.url = file_url(&path);
         }
         subtitle_tracks.push(track);
     }
@@ -334,7 +449,7 @@ pub async fn start(server: Arc<JellyfinServer>, media: Media, version: Option<Uu
         let path = format!("{folder}/picture.jpg");
         if let Ok(response) = fetch(url.as_str()).await {
             if response.ok() && std::fs::write(&path, &response.body).is_ok() {
-                picture = Some(format!("file://{path}"));
+                picture = Some(file_url(&path));
             }
         }
     }
@@ -343,7 +458,7 @@ pub async fn start(server: Arc<JellyfinServer>, media: Media, version: Option<Uu
     let dolby_vision = source.media_streams.iter().any(|stream| stream.type_ == crate::media::MediaStreamType::Video && stream.dv_profile.is_some());
     let audio = resolved.audio_tracks.first().map(|track| track.index);
     let stream = ResolvedStream {
-        url: format!("file://{file}"),
+        url: file_url(&file),
         kind: StreamKind::Direct,
         method: PlayMethod::DirectPlay,
         play_session_id: None,
@@ -368,6 +483,7 @@ pub async fn start(server: Arc<JellyfinServer>, media: Media, version: Option<Uu
         total: 0,
         added_ms: nsh_core::time::unix_ms() as f64,
         unsent: None,
+        missing_subtitles,
     };
     change(|downloads| {
         downloads.retain(|other| other.id != media.id);
@@ -428,8 +544,8 @@ where
     }
 }
 
-/// The DownloadManager took the file of `item` as `job` (-1: it refused).
-#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+/// The file of `item` was taken as `job` (-1: Android's DownloadManager refused).
+#[cfg_attr(any(target_os = "ios", target_arch = "wasm32"), allow(dead_code))]
 pub fn on_enqueued(item: Uuid, job: i64) {
     change(|downloads| {
         if let Some(download) = downloads.iter_mut().find(|download| download.id == item) {
@@ -441,8 +557,8 @@ pub fn on_enqueued(item: Uuid, job: i64) {
     });
 }
 
-/// How far the DownloadManager's downloads are (`Downloads.snapshot`).
-#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+/// How far the downloads are (`Downloads.snapshot`, `desktop::snapshot`).
+#[cfg_attr(any(target_os = "ios", target_arch = "wasm32"), allow(dead_code))]
 pub fn on_state(data: &serde_json::Value) {
     let Some(jobs) = data.as_array() else { return };
     let list = list();
@@ -611,6 +727,59 @@ mod tests {
         assert_eq!(size(340_000_000), "340 MB");
     }
 
+    /// The app was closed with one half there, one whole and one failed.
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
+    #[test]
+    fn what_was_not_whole_waits_after_a_restart() {
+        let after = |state: State| {
+            let mut download = dummy_download(Uuid::new_v4(), state);
+            download.job = 3;
+            left_by_last_run(&mut download);
+            (download.job, download.state)
+        };
+        assert_eq!(after(State::Running), (-1, State::Waiting("Waiting for the server".into())));
+        assert_eq!(after(State::Queued), (-1, State::Waiting("Waiting for the server".into())));
+        // No job of this run is taken for theirs.
+        assert_eq!(after(State::Done), (-1, State::Done));
+        assert_eq!(after(State::Failed("x".into())), (-1, State::Failed("x".into())));
+    }
+
+    #[test]
+    fn a_subtitle_is_asked_for_again_then_given_up() {
+        let waits = [std::time::Duration::ZERO; 3];
+        let times = |good: u32| {
+            let asked = Cell::new(0);
+            let outcome = futures::executor::block_on(tried(&waits, || {
+                asked.set(asked.get() + 1);
+                let now = asked.get();
+                async move { if now == good { Ok(now) } else { Err("HTTP 500".to_owned()) } }
+            }));
+            (outcome.ok(), asked.get())
+        };
+        assert_eq!(times(1), (Some(1), 1));
+        assert_eq!(times(3), (Some(3), 3));
+        assert_eq!(times(9), (None, 4));
+    }
+
+    #[test]
+    fn missing_subtitles_are_said() {
+        let mut download = dummy_download(Uuid::new_v4(), State::Done);
+        download.total = 865_000_000;
+        assert_eq!(download.detail(), "865 MB");
+        download.missing_subtitles = 1;
+        assert_eq!(download.detail(), "865 MB · 1 subtitle missing");
+        download.missing_subtitles = 2;
+        assert_eq!(download.detail(), "865 MB · 2 subtitles missing");
+    }
+
+    /// Kept by a version from before subtitles were counted: nobody loses their list.
+    #[test]
+    fn a_download_kept_by_an_older_version_is_read() {
+        let mut kept = serde_json::to_value(dummy_download(Uuid::new_v4(), State::Done)).unwrap();
+        kept.as_object_mut().unwrap().remove("missing_subtitles").unwrap();
+        assert_eq!(serde_json::from_value::<Download>(kept).unwrap().missing_subtitles, 0);
+    }
+
     fn dummy_download(id: Uuid, state: State) -> Download {
         Download {
             id,
@@ -640,6 +809,7 @@ mod tests {
             total: 0,
             added_ms: 1.0,
             unsent: None,
+            missing_subtitles: 0,
         }
     }
 

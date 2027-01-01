@@ -204,6 +204,7 @@ mod tests {
             total: 0,
             added_ms: 1.0,
             unsent,
+            missing_subtitles: 0,
         }
     }
 

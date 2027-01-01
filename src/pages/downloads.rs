@@ -43,7 +43,7 @@ pub fn list() -> impl IntoElement {
     view().gap_3().child(dynamic(move || {
         let ids = ids.get();
         if ids.is_empty() {
-            return ui::empty("Nothing downloaded yet. Download a film or an episode from its menu (⋯), and watch it here without a connection.").into_element();
+            return ui::empty("Nothing downloaded yet. Download a film or an episode from its page or its menu, and watch it here without a connection.").into_element();
         }
         untracked(|| {
             // The remote on the first row as the page opens, and again when one was taken away
@@ -74,7 +74,7 @@ fn row(id: Uuid, me: ElementRef) -> Option<AnyElement> {
     Some(ui::item_row(
         download.picture.clone(),
         title.clone(),
-        move || SharedString::from(downloads::of(id).map(|download| download.status()).unwrap_or_default()),
+        move || SharedString::from(downloads::of(id).map(|download| download.detail()).unwrap_or_default()),
         move || downloads::of(id).and_then(|download| download.fraction()),
         move || {
             if let Some(media) = media.as_ref() {
@@ -138,6 +138,7 @@ mod tests {
                 total: 1_000_000,
                 added_ms: 1.0,
                 unsent: None,
+                missing_subtitles: 0,
             };
             downloads::set_for_test(vec![dl]);
             list()

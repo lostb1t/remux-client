@@ -56,6 +56,11 @@ mdns-sd = "0.21"
 prost = "0.13"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 
+# The files of downloads on a desktop (`downloads/desktop.rs`): a stream to the disk, with a time
+# limit for each read. The client NSH itself gets its pictures with.
+[target.'cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))'.dependencies]
+ureq = { version = "3.5", features = ["platform-verifier", "socks-proxy"] }
+
 # The web: the video player is a `<video>` of the app's own, with Shaka for HLS (Remux's
 # `player/web.rs`). wasm-bindgen pinned to the CLI that NSH runs on the runtime (`nsh package`
 # says which).

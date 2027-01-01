@@ -10,6 +10,7 @@ use nsh_icon::icon;
 use nsh_icon_phosphor::Phosphor;
 
 use crate::hooks::server;
+use crate::downloads::State;
 use crate::media::{ImageType, Media, MediaType, RatingSource};
 use crate::tv_focus;
 use crate::user_data::Mark;
@@ -71,10 +72,10 @@ pub fn hero_item(media: Media, kind: HeroKind, autofocus: bool, on_open: impl Fn
     }
     // The watchlist is Remux's: only a Remux server has it.
     let remux = resource(|| Some(()), |(), _| async { Ok::<_, String>(crate::hooks::server().is_remux().await) });
-    // The web on a wide screen, which has no More: the file itself, where the server lets the user.
-    let web_download = cfg!(target_arch = "wasm32") && matches!(media.media_type, MediaType::Movie | MediaType::Episode);
-    let media_id = media.id;
-    let can_download = resource(move || web_download.then_some(()), |(), _| async { Ok::<_, String>(crate::hooks::server().can_download().await) });
+    // A wide screen has no More, so Download is a button of its own there, where the server lets the
+    // user: on the web the file itself. Not on a TV, whose menu opens with OK held on a poster.
+    let downloads = (cfg!(target_arch = "wasm32") || (crate::downloads::available() && !is_tv())) && matches!(media.media_type, MediaType::Movie | MediaType::Episode);
+    let can_download = resource(move || downloads.then_some(()), |(), _| async { Ok::<_, String>(crate::hooks::server().can_download().await) });
 
     let wide = is_wide();
     let large = wide || is_tv();
@@ -344,12 +345,10 @@ pub fn hero_item(media: Media, kind: HeroKind, autofocus: bool, on_open: impl Fn
                             HeroKind::Home => ui::icon_button(size, Phosphor::Info, "More info", open.clone()),
                             HeroKind::Page => ui::icon_button(size, Phosphor::Info, "More info", move || info_open.set(true)),
                         }))
-                        .child(when(move || large && can_download.get() == Some(true), move || {
-                            let id = media_id;
-                            ui::icon_button(size, Phosphor::DownloadSimple, "Download", move || {
-                                let _ = open_url(crate::hooks::server().download_url(id).to_string());
-                            })
-                        }))
+                        .child({
+                            let media = media.clone();
+                            when(move || large && can_download.get() == Some(true), move || download_button(size, media.clone()))
+                        })
                         // A phone has the rest in a sheet (Remux's More).
                         .child((!large).then(|| {
                             let media = media.clone();
@@ -433,4 +432,29 @@ fn ratings(media: &Media) -> impl IntoElement {
             .child(glyph.map(|glyph| icon(glyph).size(px(16.0)).text_color(rating_star())))
             .child(text(value).text_size(px(15.0)).font_weight(FontWeight::SEMIBOLD).text_color(theme().foreground))
     }))
+}
+
+/// Download on a wide screen: of a film not downloaded yet the version is asked at once; else the
+/// title's menu, with how far it is, Cancel and Remove, and an episode's season.
+fn download_button(size: ui::Size, media: Media) -> impl IntoElement {
+    let id = media.id;
+    ui::icon_button(
+        size,
+        move || match crate::downloads::of(id).map(|download| download.state) {
+            Some(State::Done) => Phosphor::CheckFatFill.src(),
+            None | Some(State::Failed(_)) => Phosphor::DownloadSimple.src(),
+            Some(_) => Phosphor::ArrowCircleDownFill.src(),
+        },
+        "Download",
+        move || {
+            let fresh = matches!(untracked(|| crate::downloads::of(id)).map(|download| download.state), None | Some(State::Failed(_)));
+            if cfg!(target_arch = "wasm32") {
+                let _ = open_url(crate::hooks::server().download_url(id).to_string());
+            } else if fresh && media.media_type == MediaType::Movie {
+                crate::components::download_with_choice(media.clone());
+            } else {
+                crate::components::open_item_menu(media.clone());
+            }
+        },
+    )
 }

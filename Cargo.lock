@@ -3213,6 +3213,7 @@ dependencies = [
  "serde_urlencoded",
  "strum 0.26.3",
  "strum_macros 0.26.4",
+ "ureq",
  "url",
  "uuid",
  "wasm-bindgen",

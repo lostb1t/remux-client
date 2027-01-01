@@ -67,6 +67,8 @@ pub fn shell() -> impl IntoElement {
     // Where downloads were left while offline, told to the server now that it is there.
     if crate::downloads::available() {
         spawn(crate::downloads::sync(crate::hooks::server()));
+        #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
+        crate::downloads::resume(&crate::hooks::server());
     }
     // Chromecasts on the network, to cast to from a phone.
     if !is_tv() {
