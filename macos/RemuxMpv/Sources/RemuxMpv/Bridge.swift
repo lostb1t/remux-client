@@ -16,14 +16,16 @@ final class MetalLayer: CAMetalLayer {
     }
 
     /// The screen's EDR mode (HDR, `target-colorspace-hint`) only turns on when this is set on the
-    /// main thread; mpv sets it from its own (MPVKit's demo).
+    /// main thread; mpv sets it from its own (MPVKit's demo). Handed over, not waited for: the main
+    /// thread may be waiting for mpv itself just then (adding a subtitle as the file opens), and
+    /// the app then hung for good. A file on the disk opens fast enough to do so nearly always.
     override var wantsExtendedDynamicRangeContent: Bool {
         get { super.wantsExtendedDynamicRangeContent }
         set {
             if Thread.isMainThread {
                 super.wantsExtendedDynamicRangeContent = newValue
             } else {
-                DispatchQueue.main.sync { super.wantsExtendedDynamicRangeContent = newValue }
+                DispatchQueue.main.async { super.wantsExtendedDynamicRangeContent = newValue }
             }
         }
     }
